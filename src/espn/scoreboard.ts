@@ -87,6 +87,60 @@ export function gameLabel(s: GameStatus): string | null {
   return s.period >= 5 ? `OT ${s.displayClock}` : `Q${s.period} ${s.displayClock}`;
 }
 
+export interface TickerGame {
+  id: string;
+  date: number;
+  away: { abbrev: string; score: number };
+  home: { abbrev: string; score: number };
+  state: GameStatus['state'];
+  label: string;
+}
+
+export function gamesOf(scoreboard: any): TickerGame[] {
+  const out: TickerGame[] = [];
+
+  for (const event of scoreboard?.events ?? []) {
+    const competition = event?.competitions?.[0];
+    const status = statusOf(competition);
+    if (!status) continue;
+
+    const date = Date.parse(event?.date);
+    if (!Number.isFinite(date)) continue;
+
+    let away: TickerGame['away'] | null = null;
+    let home: TickerGame['home'] | null = null;
+
+    for (const competitor of competition?.competitors ?? []) {
+      const id = Number(competitor?.team?.id);
+      if (!Number.isFinite(id)) continue;
+
+      let abbrev: string;
+      try {
+        abbrev = proTeamById(id).abbrev;
+      } catch {
+        continue;
+      }
+
+      const side = { abbrev, score: Number(competitor?.score) || 0 };
+      if (competitor?.homeAway === 'home') home = side;
+      else if (competitor?.homeAway === 'away') away = side;
+    }
+
+    if (!away || !home) continue;
+
+    out.push({
+      id: String(event?.id ?? ''),
+      date,
+      away,
+      home,
+      state: status.state,
+      label: gameLabel(status) ?? status.shortDetail,
+    });
+  }
+
+  return out.sort((a, b) => a.date - b.date);
+}
+
 export function withGameStatus(
   slate: Slate,
   statuses: Record<string, GameStatus>,

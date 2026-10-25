@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadLeagueInfo, loadLiveSlate, pollLive, type LeagueInfo, type LiveSlate } from './espn/load';
 import { mnfOf } from './espn/mnf';
-import { fetchScoreboard, statusesByTeam, withGameStatus, type GameStatus } from './espn/scoreboard';
+import { fetchScoreboard, gamesOf, statusesByTeam, withGameStatus, type GameStatus, type TickerGame } from './espn/scoreboard';
 import { timeLabel } from './espn/timeline';
 import { loadWeek, pollWeek, type WeekBoard } from './espn/week';
 import type { Slate } from './model/types';
 import { ConnectError, HeaderControls } from './ui/Connect';
+import { GameTicker } from './ui/GameTicker';
 import { MatchupPage } from './ui/MatchupPage';
 import { MnfPage } from './ui/MnfPage';
 import { parseView, type View } from './ui/route';
@@ -43,6 +44,7 @@ export default function App() {
   const [live, setLive] = useState<LiveSlate | null>(null);
   const [board, setBoard] = useState<WeekBoard | null>(null);
   const [statuses, setStatuses] = useState<Record<string, GameStatus>>({});
+  const [games, setGames] = useState<TickerGame[]>([]);
   const [error, setError] = useState<unknown>(null);
 
   const liveRef = useRef<LiveSlate | null>(null);
@@ -122,6 +124,7 @@ export default function App() {
     liveRef.current = null;
     pollingRef.current = false;
     setStatuses({});
+    setGames([]);
     loadLiveSlate(info, team, { timeZone: TZ, week })
       .then(next => {
         if (ignore) return;
@@ -130,7 +133,10 @@ export default function App() {
         if (replay) return;
         fetchScoreboard(next.season, next.week)
           .then(scoreboard => {
-            if (!ignore) setStatuses(statusesByTeam(scoreboard));
+            if (!ignore) {
+              setStatuses(statusesByTeam(scoreboard));
+              setGames(gamesOf(scoreboard));
+            }
           })
           .catch(() => {
             // the timeline labels stand in until a scoreboard read succeeds
@@ -154,6 +160,7 @@ export default function App() {
     boardRef.current = null;
     pollingRef.current = false;
     setStatuses({});
+    setGames([]);
     loadWeek(info, { timeZone: TZ, week })
       .then(next => {
         if (ignore) return;
@@ -162,7 +169,10 @@ export default function App() {
         if (replay) return;
         fetchScoreboard(next.season, next.week)
           .then(scoreboard => {
-            if (!ignore) setStatuses(statusesByTeam(scoreboard));
+            if (!ignore) {
+              setStatuses(statusesByTeam(scoreboard));
+              setGames(gamesOf(scoreboard));
+            }
           })
           .catch(() => {
             // kickoff times stand in until a scoreboard read succeeds
@@ -217,7 +227,10 @@ export default function App() {
       });
       const scoreboard = fetchScoreboard(season, weekNo)
         .then(next => {
-          if (!ignore) setStatuses(statusesByTeam(next));
+          if (!ignore) {
+            setStatuses(statusesByTeam(next));
+            setGames(gamesOf(next));
+          }
         })
         .catch(() => {
           // a failed scoreboard read keeps the previous statuses
@@ -269,30 +282,36 @@ export default function App() {
   if (view.kind === 'mnf') {
     if (!board || !mnf || board.week !== week) return <Loading />;
     return (
-      <MnfPage
-        key={`mnf-${week}`}
-        board={mnf}
-        statuses={statuses}
-        liveT={board.toT(Date.now())}
-        timeZone={TZ}
-        subtitle={subtitle}
-        headerExtra={header}
-        replay={replay}
-      />
+      <>
+        <GameTicker games={games} />
+        <MnfPage
+          key={`mnf-${week}`}
+          board={mnf}
+          statuses={statuses}
+          liveT={board.toT(Date.now())}
+          timeZone={TZ}
+          subtitle={subtitle}
+          headerExtra={header}
+          replay={replay}
+        />
+      </>
     );
   }
 
   if (team === null) {
     if (!board || board.week !== week) return <Loading />;
     return (
-      <ScoreboardPage
-        key={`scoreboard-${week}`}
-        board={board}
-        liveT={board.toT(Date.now())}
-        subtitle={subtitle}
-        headerExtra={header}
-        replay={replay}
-      />
+      <>
+        <GameTicker games={games} />
+        <ScoreboardPage
+          key={`scoreboard-${week}`}
+          board={board}
+          liveT={board.toT(Date.now())}
+          subtitle={subtitle}
+          headerExtra={header}
+          replay={replay}
+        />
+      </>
     );
   }
 
@@ -300,25 +319,31 @@ export default function App() {
 
   if (replay) {
     return (
-      <MatchupPage
-        key={`replay-${team}-${week}`}
-        slate={live.slate}
-        subtitle={subtitle}
-        headerExtra={header}
-        storageKey={`ff_replay_v1_${team}_${week}`}
-      />
+      <>
+        <GameTicker games={games} />
+        <MatchupPage
+          key={`replay-${team}-${week}`}
+          slate={live.slate}
+          subtitle={subtitle}
+          headerExtra={header}
+          storageKey={`ff_replay_v1_${team}_${week}`}
+        />
+      </>
     );
   }
 
   return (
-    <MatchupPage
-      key={`live-${team}-${week}`}
-      slate={gameSlate}
-      subtitle={subtitle}
-      headerExtra={header}
-      liveNow={liveNow}
-      liveClock={liveClock}
-      storageKey={`ff_live_v1_${team}_${week}`}
-    />
+    <>
+      <GameTicker games={games} />
+      <MatchupPage
+        key={`live-${team}-${week}`}
+        slate={gameSlate}
+        subtitle={subtitle}
+        headerExtra={header}
+        liveNow={liveNow}
+        liveClock={liveClock}
+        storageKey={`ff_live_v1_${team}_${week}`}
+      />
+    </>
   );
 }

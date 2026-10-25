@@ -7,6 +7,7 @@ import { buildSlate } from './slate';
 import {
   fetchScoreboard,
   gameLabel,
+  gamesOf,
   scoreboardUrl,
   statusesByTeam,
   withGameStatus,
@@ -211,5 +212,141 @@ describe('withGameStatus', () => {
     const player: Player = slate.lanes[0].me;
     expect(slate.statusLabel(player, 0.3)).toBe('LIVE');
     expect(slate.statusLabel(player, 0.45)).toBe('FINAL');
+  });
+});
+
+describe('gamesOf', () => {
+  const team = (id: string, homeAway: 'home' | 'away', score?: string) =>
+    score === undefined ? { homeAway, team: { id } } : { homeAway, team: { id }, score };
+
+  const status = (period: number, displayClock: string, type: any) => ({ period, displayClock, type });
+
+  const scheduled = { state: 'pre', name: 'STATUS_SCHEDULED', shortDetail: '9/27 - 1:00 PM EDT', completed: false };
+
+  const event = (id: string, date: string, competitors: any[], type: any = scheduled, period = 0, clock = '0:00') => ({
+    id,
+    date,
+    competitions: [{ status: status(period, clock, type), competitors }],
+  });
+
+  it('makes one game out of every event of the fixture, in kickoff order', () => {
+    const games = gamesOf(scoreboard);
+
+    expect(games).toHaveLength(16);
+    for (let i = 1; i < games.length; i++) {
+      expect(games[i].date).toBeGreaterThanOrEqual(games[i - 1].date);
+    }
+    expect(games[0]).toMatchObject({
+      id: scoreboard.events[14].id,
+      date: Date.parse(scoreboard.events[14].date),
+      away: { abbrev: 'ATL', score: 35 },
+      home: { abbrev: 'GB', score: 14 },
+      state: 'post',
+      label: 'FINAL',
+    });
+    expect(games.slice(1, 3).map(game => game.id)).toEqual([
+      scoreboard.events[0].id,
+      scoreboard.events[1].id,
+    ]);
+    expect(games[1]).toMatchObject({
+      date: Date.parse(scoreboard.events[0].date),
+      away: { abbrev: 'LAC', score: 0 },
+      home: { abbrev: 'BUF', score: 0 },
+      state: 'pre',
+      label: '9/27 - 1:00 PM EDT',
+    });
+  });
+
+  it('names both sides of every game after one of the 32 pro teams', () => {
+    const games = gamesOf(scoreboard);
+    const abbrevs = new Set(games.flatMap(game => [game.away.abbrev, game.home.abbrev]));
+
+    expect(abbrevs.size).toBe(32);
+    for (const game of games) {
+      expect(game.away.abbrev).toMatch(/^[A-Z]{2,3}$/);
+      expect(game.home.abbrev).toMatch(/^[A-Z]{2,3}$/);
+    }
+  });
+
+  it('reads the clock and both scores of a game in progress', () => {
+    const body = {
+      events: [
+        event(
+          '1',
+          '2026-09-27T17:00Z',
+          [team('2', 'home', '17'), team('24', 'away', '24')],
+          { state: 'in', name: 'STATUS_IN_PROGRESS', shortDetail: '9/27 - 4:12 PM EDT', completed: false },
+          3,
+          '4:12',
+        ),
+      ],
+    };
+
+    expect(gamesOf(body)).toEqual([
+      {
+        id: '1',
+        date: Date.parse('2026-09-27T17:00Z'),
+        away: { abbrev: 'LAC', score: 24 },
+        home: { abbrev: 'BUF', score: 17 },
+        state: 'in',
+        label: 'Q3 4:12',
+      },
+    ]);
+  });
+
+  it('labels a completed game FINAL', () => {
+    const body = {
+      events: [
+        event(
+          '9',
+          '2026-09-25T00:15Z',
+          [team('9', 'home', '14'), team('1', 'away', '35')],
+          { state: 'post', name: 'STATUS_FINAL', shortDetail: 'Final', completed: true },
+          4,
+          '0:00',
+        ),
+      ],
+    };
+
+    expect(gamesOf(body)[0]).toMatchObject({
+      away: { abbrev: 'ATL', score: 35 },
+      home: { abbrev: 'GB', score: 14 },
+      state: 'post',
+      label: 'FINAL',
+    });
+  });
+
+  it('drops events it cannot read and scores a missing number as zero', () => {
+    const body = {
+      events: [
+        event('2', '2026-09-27T17:00Z', [team('2', 'home', '17'), team('999', 'away', '24')]),
+        event('3', 'yesterday-ish', [team('2', 'home', '17'), team('24', 'away', '24')]),
+        event('4', '2026-09-27T17:00Z', [team('2', 'home'), team('24', 'away')]),
+      ],
+    };
+
+    expect(gamesOf(body)).toEqual([
+      {
+        id: '4',
+        date: Date.parse('2026-09-27T17:00Z'),
+        away: { abbrev: 'LAC', score: 0 },
+        home: { abbrev: 'BUF', score: 0 },
+        state: 'pre',
+        label: '9/27 - 1:00 PM EDT',
+      },
+    ]);
+    expect(gamesOf(undefined)).toEqual([]);
+    expect(gamesOf(null)).toEqual([]);
+  });
+
+  it('sorts events given out of order by kickoff date', () => {
+    const body = {
+      events: [
+        event('late', '2026-09-28T00:20Z', [team('3', 'home'), team('12', 'away')]),
+        event('early', '2026-09-27T17:00Z', [team('2', 'home'), team('24', 'away')]),
+      ],
+    };
+
+    expect(gamesOf(body).map(game => game.id)).toEqual(['early', 'late']);
   });
 });
