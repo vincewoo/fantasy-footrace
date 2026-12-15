@@ -1,5 +1,8 @@
+import type { PlayoffStakes } from '../model/types';
 import { fetchLeague } from './client';
 import type { LeagueInfo } from './load';
+import { fetchSeason } from './client';
+import { loadCoulda } from './playoffCoulda';
 import { scheduleOf } from './week';
 
 export type GameState = 'pre' | 'now' | 'final';
@@ -21,6 +24,8 @@ export interface BracketGame {
   state: GameState;
   home: BracketSide;
   away?: BracketSide;
+  // The loser's hindsight-best score, once the game is final and that week's rosters have been read.
+  coulda?: { teamId: number; value: number };
 }
 
 export interface BracketRound {
@@ -126,6 +131,21 @@ function inBracketOrder(rounds: BracketGame[][]): BracketGame[][] {
   return ordered;
 }
 
+// What a schedule entry puts on the line: nothing in the regular season, a place in the next round in the
+// title bracket, the title itself in its last round, pride everywhere else.
+export function playoffOf(entry: any, settings: any): PlayoffStakes | undefined {
+  const tier = entry?.playoffTierType;
+  if (!tier || tier === 'NONE') return undefined;
+  if (tier !== WINNERS) return { round: 'CONSOLATION', stakes: 'consolation' };
+  const periods = playoffPeriodsOf(settings);
+  const period = Number(entry?.matchupPeriodId);
+  const index = periods.indexOf(period);
+  if (index < 0) return { round: 'PLAYOFFS', stakes: 'advance' };
+  const fromEnd = periods.length - 1 - index;
+  const round = roundLabel(fromEnd, index).replace(/S$/, '');
+  return { round, stakes: fromEnd === 0 ? 'title' : 'advance' };
+}
+
 export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
   const settings = info.raw?.settings;
   const seeds = seedsOf(info);
@@ -209,11 +229,58 @@ export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
   };
 }
 
-export async function loadBracket(info: LeagueInfo, opts: { fetchImpl?: typeof fetch } = {}): Promise<Bracket> {
-  const periods = playoffPeriodsOf(info.raw?.settings);
+// The losing team of a finished title-bracket game; none for a bye, a tie or a game still on.
+export function loserOf(game: BracketGame): BracketSide | undefined {
+  if (game.tier !== WINNERS || game.state !== 'final' || !game.away) return undefined;
+  if (game.home.won === game.away.won) return undefined;
+  return game.home.won ? game.away : game.home;
+}
+
+// Stamps each finished title-bracket game with its loser's Coulda Been, keyed `${week}:${teamId}`.
+export function withCoulda(bracket: Bracket, coulda: Map<string, number>, settings: any): Bracket {
+  const stamp = (game: BracketGame): BracketGame => {
+    const loser = loserOf(game);
+    const weeks = weeksOf(settings, game.period);
+    const value = loser && weeks.length === 1 ? coulda.get(`${weeks[0]}:${loser.teamId}`) : undefined;
+    return loser && value !== undefined ? { ...game, coulda: { teamId: loser.teamId, value } } : game;
+  };
+  return { ...bracket, rounds: bracket.rounds.map(round => ({ ...round, games: round.games.map(stamp) })) };
+}
+
+export async function loadBracket(
+  info: LeagueInfo,
+  opts: { fetchImpl?: typeof fetch; coulda?: Map<string, number> } = {},
+): Promise<Bracket> {
+  const settings = info.raw?.settings;
+  const periods = playoffPeriodsOf(settings);
   const raw = await fetchLeague(['mMatchupScore', 'mLiveScoring'], {
     ...(periods.length ? { filter: { schedule: { filterMatchupPeriodIds: { value: periods } } } } : {}),
     fetchImpl: opts.fetchImpl,
   });
-  return buildBracket(info, scheduleOf(raw));
+  const bracket = buildBracket(info, scheduleOf(raw));
+
+  // A finished week never changes, so each loser's Coulda Been is read once and kept in the cache.
+  const cache = opts.coulda ?? new Map<string, number>();
+  const missing = new Map<number, number[]>();
+  for (const game of bracket.rounds.flatMap(round => round.games)) {
+    const loser = loserOf(game);
+    const weeks = weeksOf(settings, game.period);
+    if (!loser || weeks.length !== 1 || cache.has(`${weeks[0]}:${loser.teamId}`)) continue;
+    missing.set(weeks[0], [...(missing.get(weeks[0]) ?? []), loser.teamId]);
+  }
+  if (missing.size) {
+    let season: Promise<unknown> | undefined;
+    const seasonOnce = () => (season ??= fetchSeason(['proTeamSchedules_wl'], { fetchImpl: opts.fetchImpl }));
+    await Promise.all(
+      [...missing].map(async ([week, teamIds]) => {
+        try {
+          const values = await loadCoulda(info, week, teamIds, { fetchImpl: opts.fetchImpl, season: await seasonOnce() });
+          for (const [teamId, value] of Object.entries(values)) cache.set(`${week}:${teamId}`, value);
+        } catch {
+          // the bracket still draws; the stamp waits for the next read
+        }
+      }),
+    );
+  }
+  return withCoulda(bracket, cache, settings);
 }

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { Bracket, BracketGame, BracketRound, BracketSide } from '../espn/bracket';
 import { fmt } from '../model/derive';
 import { matchupHref } from './route';
+import { Trophy } from './Trophy';
 
 const INK = '#1c1a22';
 const CREAM = '#fffaf0';
@@ -79,6 +80,11 @@ function GameCard({ game }: { game: BracketGame }): JSX.Element {
         : game.state === 'now'
           ? null
           : 'UP NEXT';
+  const coulda = game.coulda;
+  const loser = coulda && (game.home.teamId === coulda.teamId ? game.home : game.away);
+  const winner = coulda && (game.home.teamId === coulda.teamId ? game.away : game.home);
+  // Hindsight stings most when the best lineup on the bench would have beaten the winner.
+  const couldaWon = !!(coulda && winner && coulda.value > winner.score);
   return (
     <div data-bracket-game={game.id} style={CARD}>
       <SideRow side={game.home} game={game} top />
@@ -94,6 +100,22 @@ function GameCard({ game }: { game: BracketGame }): JSX.Element {
         >
           LIVE · WATCH ▸
         </a>
+      ) : coulda && loser ? (
+        <div data-bracket-coulda={coulda.teamId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '5px 10px', borderTop: '2px solid ' + INK, background: '#f6d5cc', fontFamily: SILK, fontSize: 9, color: '#8a2a1a', lineHeight: 1.4 }}>
+          <div>
+            {`FINAL · COULDA BEEN ${fmt(coulda.value)}`}
+            <br />
+            {`${fmt(Math.max(0, coulda.value - loser.score))} LEFT ON THE BENCH`}
+          </div>
+          {couldaWon ? (
+            <div
+              data-coulda-won
+              style={{ flex: 'none', transform: 'rotate(-8deg)', border: '2px solid #c23e27', borderRadius: 5, padding: '2px 5px', color: '#c23e27', background: CREAM, fontSize: 10, fontWeight: 700, whiteSpace: 'nowrap' }}
+            >
+              COULDA WON
+            </div>
+          ) : null}
+        </div>
       ) : footer ? (
         <div style={{ padding: '5px 10px', borderTop: '2px solid ' + INK, background: '#e9e1cc', fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{footer}</div>
       ) : null}
@@ -120,24 +142,6 @@ function RoundHead({ round, current }: { round: BracketRound; current: boolean }
   );
 }
 
-function Trophy(): JSX.Element {
-  // A pixel trophy, drawn on a 12x12 grid.
-  return (
-    <svg width={72} height={72} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
-      <rect x={2} y={1} width={8} height={1} fill={INK} />
-      <rect x={2} y={2} width={8} height={4} fill={GOLD} />
-      <rect x={0} y={2} width={2} height={1} fill={GOLD} />
-      <rect x={10} y={2} width={2} height={1} fill={GOLD} />
-      <rect x={0} y={3} width={1} height={2} fill={GOLD} />
-      <rect x={11} y={3} width={1} height={2} fill={GOLD} />
-      <rect x={3} y={6} width={6} height={1} fill={GOLD} />
-      <rect x={5} y={7} width={2} height={2} fill={GOLD} />
-      <rect x={3} y={9} width={6} height={1} fill={INK} />
-      <rect x={3} y={10} width={6} height={1} fill="#7a5a2a" />
-      <rect x={4} y={3} width={1} height={2} fill="#fff8d6" />
-    </svg>
-  );
-}
 
 // The space between rounds, and the bracket lines drawn across it.
 const GAP = 32;

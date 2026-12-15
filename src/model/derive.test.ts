@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mockSlate } from '../sim/mock';
-import { bestLineup, erf, fmt, outscoresAStarter, sgn, slotFits, snapshotAt, type Snapshot } from './derive';
+import { bestLineup, erf, fmt, outscoresAStarter, playoffFinish, sgn, slotFits, snapshotAt, type Snapshot } from './derive';
 import type { BenchSeat, Lane, Player, Pos, Side, Slate } from './types';
 
 const HALF = mockSlate('Half PPR');
@@ -163,4 +163,25 @@ it('scores a bench seat as zero until its game kicks off', () => {
 
   expect(bestLineup(slate, snap, 'me', 0.2)).toBe(2);
   expect(bestLineup(slate, snap, 'me', 0.6)).toBe(10);
+});
+
+describe('playoffFinish', () => {
+  const base = mockSlate('Half PPR');
+
+  it('names the winner and margin of a title-bracket game', () => {
+    const slate = { ...base, playoff: { round: 'SEMIFINAL', stakes: 'advance' as const } };
+    expect(playoffFinish(slate, { me: 110.4, opp: 98.2 })).toEqual({ winner: 'me', loser: 'opp', margin: expect.closeTo(12.2, 5) });
+    expect(playoffFinish({ ...slate, playoff: { round: 'CHAMPIONSHIP', stakes: 'title' } }, { me: 90, opp: 91.5 })).toEqual({
+      winner: 'opp',
+      loser: 'me',
+      margin: 1.5,
+    });
+  });
+
+  it('calls nothing for a tie, a consolation game or the regular season', () => {
+    const slate = { ...base, playoff: { round: 'SEMIFINAL', stakes: 'advance' as const } };
+    expect(playoffFinish(slate, { me: 100, opp: 100.01 })).toBeNull();
+    expect(playoffFinish({ ...base, playoff: { round: 'CONSOLATION', stakes: 'consolation' } }, { me: 120, opp: 80 })).toBeNull();
+    expect(playoffFinish(base, { me: 120, opp: 80 })).toBeNull();
+  });
 });

@@ -51,6 +51,8 @@ export interface AvatarProps {
   napping: boolean;
   offset: number;
   compact?: boolean;
+  // A finished playoff game: the winners hop where they stand, the eliminated side trips and stays down.
+  finish?: 'won' | 'lost';
 }
 
 // Players stand inside an 18px inset so a sprite at 0 or 2x projection stays on the field.
@@ -350,7 +352,7 @@ function fx(T: TeamColors, a: string | null, ev: PlayEvent): JSX.Element {
   );
 }
 
-export function Avatar({ player: p, colors: T, side, lane: i, pts, event: ev, out: isOut, scrubbing, showTag: showTags, scale, napping: nap, offset: off, compact = false }: AvatarProps): JSX.Element {
+export function Avatar({ player: p, colors: T, side, lane: i, pts, event: ev, out: isOut, scrubbing, showTag: showTags, scale, napping: nap, offset: off, compact = false, finish }: AvatarProps): JSX.Element {
   const a = ev && !nap ? ANIM[ev.kind] : null;
   const boost = !nap && !isOut && pts >= p.proj * 1.5;
   const lines = boost && !a ? [0, 1, 2].map(k => (
@@ -371,14 +373,30 @@ export function Avatar({ player: p, colors: T, side, lane: i, pts, event: ev, ou
   const tagRight = pct > (compact ? 55 : 78);
   return (
     <div
-      style={{ position: 'absolute', left: trackLeft(pct / 100), bottom: 1, width: 34, height: 42, marginLeft: -17, zIndex: ev && !nap ? 9 : 2, transition: scrubbing ? 'left .15s linear' : 'left 1s cubic-bezier(.3,.75,.35,1) .4s', filter: isOut ? 'grayscale(.85)' : 'none' }}
+      data-finish={finish}
+      style={{
+        position: 'absolute',
+        left: trackLeft(pct / 100),
+        bottom: 1,
+        width: 34,
+        height: 42,
+        marginLeft: -17,
+        zIndex: ev && !nap ? 9 : 2,
+        transition: scrubbing ? 'left .15s linear' : 'left 1s cubic-bezier(.3,.75,.35,1) .4s',
+        filter: isOut || finish === 'lost' ? 'grayscale(.85)' : 'none',
+        ...(finish === 'lost'
+          ? { transformOrigin: '50% 100%', animation: `tumble .9s steps(9) ${(i * 0.08).toFixed(2)}s both` }
+          : finish === 'won'
+            ? { animation: `victory .6s steps(6) ${(i * 0.07).toFixed(2)}s infinite` }
+            : {}),
+      }}
     >
       <div key="sh" style={{ position: 'absolute', left: 6, bottom: 0, width: 22, height: 5, borderRadius: '50%', background: 'rgba(20,40,10,.35)' }} />
       {lines}
       {figure(p, T, a, ev, isOut, i + (side === 'opp' ? 5 : 0), nap, boost)}
       {ev && !nap ? fx(T, a, ev) : null}
       {zs}
-      {showTags && !nap ? (
+      {showTags && !nap && finish !== 'lost' ? (
         <div
           key="tag"
           style={{ position: 'absolute', ...(tagRight ? { right: 32 } : { left: 32 }), top: 16, background: side === 'me' ? '#1f3f86' : '#8a2a1a', color: CREAM, border: '1.5px solid ' + INK, fontFamily: "'Silkscreen', monospace", fontSize: 9, lineHeight: 1, padding: '3px 4px', borderRadius: 3, whiteSpace: 'nowrap', pointerEvents: 'none' }}

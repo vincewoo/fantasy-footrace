@@ -86,8 +86,15 @@ export interface Slate {
   events: PlayEvent[];
   // ESPN's own matchup win probability for "me" (0..1), one reading per poll at the slate time it was read.
   odds?: { t: number; me: number }[];
+  // Set for a fantasy playoff game: its round, and whether the loser goes home or the winner takes the title.
+  playoff?: PlayoffStakes;
   teamColors: Record<string, TeamColors>;
   clockLabel(t: number): string;
   statusLabel(p: Player, t: number): string;
   axis: { label: string; t: number }[];
+}
+
+export interface PlayoffStakes {
+  round: string;
+  stakes: 'advance' | 'title' | 'consolation';
 }

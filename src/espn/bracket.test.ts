@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildBracket, loadBracket, playoffPeriodsOf, seedOrder } from './bracket';
+import { buildBracket, loadBracket, loserOf, playoffOf, playoffPeriodsOf, seedOrder, withCoulda } from './bracket';
 import type { LeagueInfo } from './load';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -169,5 +169,98 @@ describe('bracket order', () => {
     const first = buildBracket(infoAt(15), [g(1, 3, 6), g(2, 1, 8), g(3, 2, 7), g(4, 4, 5)]).rounds[0];
 
     expect(first.games.map(x => [x.home.teamId, x.away?.teamId])).toEqual([[1, 8], [4, 5], [2, 7], [3, 6]]);
+  });
+});
+
+describe('playoffOf', () => {
+  it('reads the round and what is on the line', () => {
+    expect(playoffOf({ matchupPeriodId: 15, playoffTierType: 'WINNERS_BRACKET' }, settings)).toEqual({ round: 'QUARTERFINAL', stakes: 'advance' });
+    expect(playoffOf({ matchupPeriodId: 16, playoffTierType: 'WINNERS_BRACKET' }, settings)).toEqual({ round: 'SEMIFINAL', stakes: 'advance' });
+    expect(playoffOf({ matchupPeriodId: 17, playoffTierType: 'WINNERS_BRACKET' }, settings)).toEqual({ round: 'CHAMPIONSHIP', stakes: 'title' });
+    expect(playoffOf({ matchupPeriodId: 17, playoffTierType: 'WINNERS_CONSOLATION_LADDER' }, settings)).toEqual({ round: 'CONSOLATION', stakes: 'consolation' });
+  });
+
+  it('is undefined in the regular season, and still sends a loser home without the season length', () => {
+    expect(playoffOf({ matchupPeriodId: 3, playoffTierType: 'NONE' }, settings)).toBeUndefined();
+    expect(playoffOf({ matchupPeriodId: 3 }, settings)).toBeUndefined();
+    expect(playoffOf({ matchupPeriodId: 15, playoffTierType: 'WINNERS_BRACKET' }, {})).toEqual({ round: 'PLAYOFFS', stakes: 'advance' });
+  });
+});
+
+describe('playoff coulda been', () => {
+  const decided = [
+    { ...round1[2], winner: 'HOME', home: side(3, 120.5), away: side(6, 99.1) },
+    { ...round1[0], winner: 'AWAY', home: side(4, 88), away: side(5, 101) },
+    round1[1],
+    round1[3],
+    { ...round1[4], winner: 'HOME', home: side(7, 90), away: side(8, 80) },
+  ];
+
+  it('names the loser of a finished title-bracket game only', () => {
+    const games = buildBracket(infoAt(16), decided).rounds[0].games;
+    expect(games.map(g => loserOf(g)?.teamId)).toEqual([undefined, 4, undefined, 6]);
+    const tie = buildBracket(infoAt(16), [{ ...decided[0], winner: 'TIE' }]).rounds[0].games[0];
+    expect(loserOf(tie)).toBeUndefined();
+  });
+
+  it('stamps each loser with its Coulda Been from the cache', () => {
+    const bracket = withCoulda(buildBracket(infoAt(16), decided), new Map([['15:6', 131.2], ['15:7', 99]]), settings);
+    const games = bracket.rounds[0].games;
+
+    expect(games.find(g => g.id === 102)?.coulda).toEqual({ teamId: 6, value: 131.2 });
+    expect(games.find(g => g.id === 101)?.coulda).toBeUndefined();
+    expect(bracket.consolation[0].games[0].coulda).toBeUndefined();
+  });
+
+  it('reads each finished week once, sharing one season, and keeps the result across loads', async () => {
+    const live = fixture('matchup-week3-live-1141.json');
+    const league = fixture('week3-pregame.json');
+    // Week 3's real rosters stand in for a finished playoff week: team 1 lost to team 2, team 3 to team 6.
+    const info: LeagueInfo = {
+      week: 16,
+      name: 'League',
+      teams: [1, 2, 3, 6].map(id => ({ id, name: `Team ${id}`, owner: 'x' })),
+      raw: { ...league, settings: { ...league.settings, scheduleSettings: { matchupPeriodCount: 2, matchupPeriods: { 1: [1], 2: [2], 3: [3], 4: [4], 5: [5] } } } },
+    };
+    const playoff = [
+      { id: 1, matchupPeriodId: 3, playoffTierType: 'WINNERS_BRACKET', winner: 'AWAY', home: side(1, 80), away: side(2, 90) },
+      { id: 2, matchupPeriodId: 3, playoffTierType: 'WINNERS_BRACKET', winner: 'AWAY', home: side(3, 70), away: side(6, 75) },
+    ];
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async input => {
+      const url = String(input);
+      urls.push(url);
+      const body = url.includes('scoringPeriodId=3')
+        ? { schedule: live.schedule }
+        : url.includes('/leagues/')
+          ? { schedule: playoff }
+          : fixture('season-2026-proteams.json');
+      return { ok: true, status: 200, json: async () => body } as unknown as Response;
+    };
+    const cache = new Map<string, number>();
+
+    const first = await loadBracket(info, { fetchImpl, coulda: cache });
+
+    expect(urls.filter(u => u.includes('scoringPeriodId=3'))).toHaveLength(1);
+    expect(urls.filter(u => !u.includes('/leagues/'))).toHaveLength(1);
+    expect([...cache.keys()].sort()).toEqual(['3:1', '3:3']);
+    expect(first.rounds[0].games.map(g => g.coulda?.teamId)).toEqual([1, 3]);
+
+    urls.length = 0;
+    await loadBracket(info, { fetchImpl, coulda: cache });
+    expect(urls).toHaveLength(1);
+  });
+
+  it('still draws the bracket when a week cannot be read', async () => {
+    const fetchImpl: typeof fetch = async input => {
+      const url = String(input);
+      if (url.includes('scoringPeriodId')) return { ok: false, status: 500, json: async () => null } as unknown as Response;
+      return { ok: true, status: 200, json: async () => ({ schedule: decided }) } as unknown as Response;
+    };
+
+    const bracket = await loadBracket(infoAt(16), { fetchImpl });
+
+    expect(bracket.rounds[0].games).toHaveLength(4);
+    expect(bracket.rounds[0].games.every(g => g.coulda === undefined)).toBe(true);
   });
 });
