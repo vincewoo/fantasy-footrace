@@ -438,3 +438,19 @@ it('leaves a race alone until it ends, and any race outside the title bracket', 
     clearStore();
   }
 });
+
+it('flies the round banner and seeds each team in a playoff matchup, compact and wide', () => {
+  const slate = { ...HALF, playoff: { round: 'SEMIFINAL', stakes: 'advance' as const, seeds: { me: 1, opp: 5 } } };
+
+  for (const width of [390, 1200]) {
+    const m = renderToStaticMarkup(<MatchupPage slate={slate} initialWidth={width} />);
+    expect(m).toContain('data-round-banner="advance"');
+    expect(m).toContain('SEMIFINAL · #1 VS #5 · WIN OR GO HOME');
+    expect(m.match(/data-seed="1"/g)).toHaveLength(1);
+    expect(m.match(/data-seed="5"/g)).toHaveLength(1);
+  }
+
+  const regular = renderToStaticMarkup(<MatchupPage slate={HALF} />);
+  expect(regular).not.toContain('data-round-banner');
+  expect(regular).not.toContain('data-seed');
+});

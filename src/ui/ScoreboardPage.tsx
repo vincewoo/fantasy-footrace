@@ -3,6 +3,7 @@ import { fmt, snapshotAt, type Snapshot } from '../model/derive';
 import type { Side, Slate } from '../model/types';
 import type { WeekBoard, WeekMatchup } from '../espn/week';
 import { matchupHref } from './route';
+import { SeedBadge } from './Seed';
 
 const INK = '#1c1a22';
 const CREAM = '#fffaf0';
@@ -64,7 +65,10 @@ function TeamRow(props: { slate: Slate; side: Side; total: number; projected: nu
     <div style={{ display: 'grid', gridTemplateColumns: '10px minmax(0,1fr) auto', gap: 8, alignItems: 'center' }}>
       <div style={{ width: 10, height: 10, background: SIDE_COLOR[side], border: '1.5px solid ' + LCD }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-        <div style={{ fontFamily: LILITA, fontSize: 15, lineHeight: 1.05, color: LCD_HI, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{team.name}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <SeedBadge seed={slate.playoff?.seeds?.[side]} size={9} />
+          <div style={{ fontFamily: LILITA, fontSize: 15, lineHeight: 1.05, color: LCD_HI, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{team.name}</div>
+        </div>
         <div style={{ fontFamily: SILK, fontSize: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {`${team.owner} · PROJ ${fmt(props.projected)} · `}
           <span style={{ color: progress.playing ? '#ffd23f' : LCD }}>{note}</span>
@@ -112,7 +116,14 @@ function MatchupTile(props: { matchup: WeekMatchup; snapshot: Snapshot; t: numbe
           <div>{status}</div>
           <div style={{ fontWeight: 700, color: tied ? '#5b5566' : lead > 0 ? ME_TXT : OPP_TXT }}>{`· ${leadL}`}</div>
         </div>
-        <div style={{ fontWeight: 700, color: INK, whiteSpace: 'nowrap' }}>{'MATCHUP ›'}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+          {slate.playoff ? (
+            <div data-tile-round={slate.playoff.stakes} style={{ fontWeight: 700, padding: '1px 4px', border: '1.5px solid ' + INK, borderRadius: 3, background: slate.playoff.stakes === 'consolation' ? '#e9e1cc' : '#ffd23f', color: INK }}>
+              {slate.playoff.round}
+            </div>
+          ) : null}
+          <div style={{ fontWeight: 700, color: INK }}>{'MATCHUP ›'}</div>
+        </div>
       </div>
     </a>
   );

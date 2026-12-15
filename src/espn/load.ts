@@ -12,9 +12,9 @@ import {
   type DstHistory,
   type PollState,
 } from './live';
-import { playoffOf } from './bracket';
 import { buildSlate, listTeams, NoMatchupError, posOf, type LeagueTeam } from './slate';
 import { fetchSummary, scoresAgainst, yardsAgainst } from './summary';
+import { stakesFor } from './stakes';
 import { buildTimeline } from './timeline';
 import { fetchMatchups, ownerLabel, scheduleOf, weekKickoffs, type ScheduleEntry } from './week';
 
@@ -122,7 +122,7 @@ export async function loadLiveSlate(
     myTeamId,
     { timeZone: opts.timeZone },
   );
-  const playoff = playoffOf(entry, info.raw?.settings);
+  const playoff = stakesFor(info, entry, myTeamId);
   const slate = { ...base, me: { ...base.me, owner: ownerLabel(info, myTeamId) }, ...(playoff ? { playoff } : {}) };
 
   const timeline = buildTimeline(weekKickoffs(season, week), opts.timeZone);
