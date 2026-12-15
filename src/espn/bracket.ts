@@ -3,7 +3,7 @@ import type { LeagueInfo } from './load';
 import { fetchSeason } from './client';
 import { loadCoulda } from './playoffCoulda';
 import { playoffPeriodsOf, roundLabel, seedsOf, WINNERS } from './stakes';
-import { formOf, titleOdds, type TeamForm } from './titleOdds';
+import { formOf, slotOdds, titleOdds, type TeamForm } from './titleOdds';
 import { scheduleOf } from './week';
 
 export type GameState = 'pre' | 'now' | 'final';
@@ -49,6 +49,8 @@ export interface Bracket {
   lastRegularWeek?: number;
   // Each team still alive and its chance to win the title, highest first.
   titleOdds?: { teamId: number; odds: number }[];
+  // Who comes out of each slot (games, then open slots) of each round, as `slotOdds` reads them.
+  slotOdds?: { teamId: number; odds: number }[][][];
 }
 
 export { playoffOf, playoffPeriodsOf } from './stakes';
@@ -272,5 +274,5 @@ export async function loadBracket(
     }
   }
   const odds = titleOdds(stamped, held.value);
-  return odds.length ? { ...stamped, titleOdds: odds } : stamped;
+  return odds.length ? { ...stamped, titleOdds: odds, slotOdds: slotOdds(stamped, held.value) } : stamped;
 }
