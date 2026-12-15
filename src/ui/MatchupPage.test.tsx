@@ -376,3 +376,65 @@ it('adds no coulda been line to a slate without bench data', () => {
   expect(m).not.toContain('data-coulda-been');
   expect(m).not.toContain('COULDA BEEN');
 });
+
+it('ends a title-bracket race with the loser down, the winner hopping and the finish card', () => {
+  stubStore({ ff_end: JSON.stringify({ t: 1, liveT: 1, speed: 1 }) });
+  try {
+    const slate = { ...HALF, playoff: { round: 'SEMIFINAL', stakes: 'advance' as const } };
+    const end = snapshotAt(slate, 1).totals;
+    const winner = end.me > end.opp ? slate.me.name : slate.opp.name;
+    const m = renderToStaticMarkup(<MatchupPage slate={slate} storageKey="ff_end" />);
+
+    expect(m).toContain('data-playoff-finish="advance"');
+    expect(m).toContain('SEMIFINAL · FINAL');
+    expect(m).toContain('MOVING ON!');
+    expect(m).toContain(`${winner} advance`);
+    expect(m).toContain('ARE ELIMINATED BY');
+    expect(m.match(/data-finish="lost"/g)).toHaveLength(9);
+    expect(m.match(/data-finish="won"/g)).toHaveLength(9);
+  } finally {
+    clearStore();
+  }
+});
+
+it('crowns the champions and tells the loser what the bench held', () => {
+  stubStore({ ff_end: JSON.stringify({ t: 1, liveT: 1, speed: 1 }) });
+  try {
+    const slate = {
+      ...HALF,
+      playoff: { round: 'CHAMPIONSHIP', stakes: 'title' as const },
+      bench: {
+        me: [{ player: { ...HALF.lanes[0].me, id: 'b1' }, pts: 40 }],
+        opp: [{ player: { ...HALF.lanes[0].opp, id: 'b2' }, pts: 40 }],
+      },
+    };
+    const m = renderToStaticMarkup(<MatchupPage slate={slate} storageKey="ff_end" />);
+
+    expect(m).toContain('data-playoff-finish="title"');
+    expect(m).toContain('CHAMPIONS!');
+    expect(m).toContain('win the title');
+    expect(m).toContain('FALL SHORT BY');
+    expect(m).toMatch(/data-playoff-coulda[^>]*>COULDA BEEN \d+\.\d · \d+\.\d LEFT ON THE BENCH/);
+    expect(m).toContain('data-confetti');
+  } finally {
+    clearStore();
+  }
+});
+
+it('leaves a race alone until it ends, and any race outside the title bracket', () => {
+  const live = renderToStaticMarkup(<MatchupPage slate={{ ...HALF, playoff: { round: 'SEMIFINAL', stakes: 'advance' } }} />);
+  expect(live).not.toContain('data-playoff-finish');
+  expect(live).not.toContain('data-finish');
+
+  stubStore({ ff_end: JSON.stringify({ t: 1, liveT: 1, speed: 1 }) });
+  try {
+    for (const slate of [HALF, { ...HALF, playoff: { round: 'CONSOLATION', stakes: 'consolation' as const } }]) {
+      const m = renderToStaticMarkup(<MatchupPage slate={slate} storageKey="ff_end" />);
+      expect(m).toContain('>FINAL<');
+      expect(m).not.toContain('data-playoff-finish');
+      expect(m).not.toContain('data-finish');
+    }
+  } finally {
+    clearStore();
+  }
+});

@@ -377,3 +377,16 @@ it('wraps the bandage across the forehead, above the eyes', () => {
   expect(bandBottom(renderSeat(true))).toBeLessThanOrEqual(58 + 2.2 - 2);
   expect(bandBottom(renderSeat(true, true))).toBeLessThanOrEqual(48 + 2.2 - 2);
 });
+
+it('trips an eliminated runner, drops the tag, and hops a winner', () => {
+  const lost = render({ finish: 'lost' });
+  expect(lost).toContain('data-finish="lost"');
+  expect(lost).toContain('tumble .9s');
+  expect(lost).not.toContain('ALLEN');
+
+  const won = render({ finish: 'won' });
+  expect(won).toContain('data-finish="won"');
+  expect(won).toContain('victory .6s');
+
+  expect(render()).not.toContain('data-finish');
+});

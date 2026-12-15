@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { bestLineup, fmt, outscoresAStarter, sgn, snapshotAt } from '../model/derive';
+import { bestLineup, fmt, outscoresAStarter, playoffFinish, sgn, snapshotAt } from '../model/derive';
 import type { PlayEvent, Player, Side, Slate } from '../model/types';
 import { Avatar, BenchSitter, CelebrationFigure, SEAT_W, trackLeft } from './Avatar';
+import { PlayoffFinish } from './PlayoffFinish';
 import { advance, cycleSpeed, followLive, goLive, initPlayback, scrubTo, togglePlay, type Playback } from './playback';
 
 const INK = '#1c1a22';
@@ -330,6 +331,9 @@ export function MatchupPage({
   const final = t >= 1;
   const isReplay = t < liveT - 0.002 && !final;
   const finished = t >= 1 && liveT >= 1;
+  // Win or go home: once a title-bracket race is over, the loser's runners go down and the winners celebrate.
+  const result = finished ? playoffFinish(slate, totals) : null;
+  const finishOf = (side: Side): 'won' | 'lost' | undefined => (result ? (result.winner === side ? 'won' : 'lost') : undefined);
   const now = Date.now();
 
   const info = (p: Player, ptsL: number, key: string) => ({
@@ -383,6 +387,7 @@ export function MatchupPage({
           napping={t < me.window[0]}
           offset={off}
           compact={compact}
+          finish={finishOf('me')}
         />
       ),
       oppAv: (
@@ -400,6 +405,7 @@ export function MatchupPage({
           napping={t < opp.window[0]}
           offset={off}
           compact={compact}
+          finish={finishOf('opp')}
         />
       ),
     };
@@ -612,6 +618,14 @@ export function MatchupPage({
                 <div style={{ position: 'absolute', right: 0, whiteSpace: 'nowrap' }}>2× PROJ</div>
               </div>
             </div>
+            {result && slate.playoff ? (
+              <PlayoffFinish
+                playoff={slate.playoff}
+                winner={{ side: result.winner, name: slate[result.winner].name, total: totals[result.winner] }}
+                loser={{ name: slate[result.loser].name, total: totals[result.loser], coulda: coulda[result.loser] }}
+                compact={compact}
+              />
+            ) : null}
             {lanes.map((ln, i) => (
               <div key={slate.lanes[i].me.id} style={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0,1fr)' : '176px minmax(0,1fr)', gap: compact ? 0 : 8, alignItems: 'stretch', ...(bannerHost === i ? { position: 'relative' } as CSSProperties : null) }}>
                 {compact ? (

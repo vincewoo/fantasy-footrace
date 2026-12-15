@@ -86,3 +86,26 @@ it('says when the bracket sets before the playoffs start', () => {
   expect(out).toContain('The bracket sets after week 14.');
   expect(out).toContain('REGULAR SEASON');
 });
+
+it('stamps a loser with what its bench held, and COULDA WON when that beats the winner', () => {
+  const game = (id: number, coulda: number) => ({
+    id,
+    period: 15,
+    tier: 'WINNERS_BRACKET',
+    state: 'final' as const,
+    home: team(3, 120.5, true),
+    away: team(6, 99.1),
+    coulda: { teamId: 6, value: coulda },
+  });
+  const bracket = (coulda: number): Bracket => ({ ...live, rounds: [{ ...live.rounds[0], games: [game(102, coulda)] }, ...live.rounds.slice(1)] });
+
+  const close = html(bracket(110));
+  expect(close).toContain('data-bracket-coulda="6"');
+  expect(close).toContain('FINAL · COULDA BEEN 110.0');
+  expect(close).toContain('10.9 LEFT ON THE BENCH');
+  expect(close).not.toContain('data-coulda-won');
+
+  const ouch = html(bracket(131.2));
+  expect(ouch).toContain('data-coulda-won');
+  expect(ouch).toContain('COULDA WON');
+});

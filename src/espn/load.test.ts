@@ -376,3 +376,20 @@ it('rejects with a bye, before any game summary, when the team has no opponent',
   expect(error.reason).toBe('bye');
   expect(calls.some(c => c.url.includes('site.api.espn.com'))).toBe(false);
 });
+
+it('marks a title-bracket matchup with its round and stakes, and leaves a regular one unmarked', async () => {
+  const playoffSettings = { ...league.settings, scheduleSettings: { matchupPeriodCount: 2, matchupPeriods: { 1: [1], 2: [2], 3: [3] } } };
+  const schedule = league.schedule.map((m: any) => ({ ...m, playoffTierType: 'WINNERS_BRACKET' }));
+  const fetchImpl: typeof fetch = async input => {
+    const url = String(input);
+    if (url.includes('view=mSettings')) return fakeResponse({ ...league, settings: playoffSettings });
+    return url.includes('/leagues/') ? fakeResponse({ schedule }) : fakeResponse(fixture('season-2026-proteams.json'));
+  };
+  const info = await loadLeagueInfo({ fetchImpl });
+
+  const result = await loadLiveSlate(info, 1, { timeZone: 'America/New_York', fetchImpl });
+  expect(result.slate.playoff).toEqual({ round: 'CHAMPIONSHIP', stakes: 'title' });
+
+  const regular = await loadLiveSlate(await loadLeagueInfo(fakeFetch()), 1, { timeZone: 'America/New_York', fetchImpl: fakeFetch().fetchImpl });
+  expect(regular.slate.playoff).toBeUndefined();
+});

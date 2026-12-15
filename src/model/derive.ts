@@ -173,3 +173,19 @@ export function bestLineup(slate: Slate, snapshot: Snapshot, side: Side, t: numb
   // can land a hair under it; the clamp keeps the shown score honest.
   return Math.max(best, snapshot.totals[side]);
 }
+
+export interface PlayoffResult {
+  winner: Side;
+  loser: Side;
+  margin: number;
+}
+
+// Who won a finished playoff game that sends its loser home (title bracket only); null for a tie,
+// a consolation game, or any game outside the playoffs.
+export function playoffFinish(slate: Slate, totals: Record<Side, number>): PlayoffResult | null {
+  const stakes = slate.playoff?.stakes;
+  if (stakes !== 'advance' && stakes !== 'title') return null;
+  const margin = totals.me - totals.opp;
+  if (Math.abs(margin) < 0.05) return null;
+  return margin > 0 ? { winner: 'me', loser: 'opp', margin } : { winner: 'opp', loser: 'me', margin: -margin };
+}

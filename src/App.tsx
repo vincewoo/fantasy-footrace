@@ -59,6 +59,8 @@ export default function App() {
   const boardRef = useRef<WeekBoard | null>(null);
   const pollingRef = useRef(false);
   const infoRef = useRef<LeagueInfo | null>(null);
+  // Losers' Coulda Been from finished playoff weeks, read once per visit and kept across bracket polls.
+  const couldaRef = useRef(new Map<string, number>());
   infoRef.current = info;
   const team = view.kind === 'matchup' && info?.teams.some(t => t.id === view.team) ? view.team : null;
   // The scoreboard and Monday night read the same week board, so moving between them costs no fetch.
@@ -204,7 +206,7 @@ export default function App() {
     if (!info || !onBracket) return;
     let ignore = false;
     const read = () =>
-      loadBracket(info).then(next => {
+      loadBracket(info, { coulda: couldaRef.current }).then(next => {
         if (!ignore) setBracket(next);
       });
     setError(null);
