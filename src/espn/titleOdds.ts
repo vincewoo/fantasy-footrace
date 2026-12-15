@@ -84,10 +84,20 @@ function playOff(a: Dist, b: Dist | undefined, form: TeamForm | undefined): Dist
   return out;
 }
 
-// Each team's chance to win the title, carried round by round through the bracket: a slot ESPN hasn't
-// filled yet is the winner of the two slots that feed it in the round before. Highest first.
-export function titleOdds(bracket: Bracket, form: TeamForm | undefined): { teamId: number; odds: number }[] {
-  if (bracket.champion) return [{ teamId: bracket.champion.teamId, odds: 1 }];
+export type Odds = { teamId: number; odds: number }[];
+
+function ranked(dist: Dist): Odds {
+  return [...dist]
+    .filter(([, odds]) => odds > 0)
+    .map(([teamId, odds]) => ({ teamId, odds }))
+    .sort((a, b) => b.odds - a.odds || a.teamId - b.teamId);
+}
+
+// Who comes out of every bracket slot, round by round: a game ESPN has drawn, or a slot it hasn't filled yet,
+// which goes to the winner of the two slots that feed it in the round before. Rows line up with
+// `bracket.rounds`, slots with the round's games followed by its open slots.
+export function slotOdds(bracket: Bracket, form: TeamForm | undefined): Odds[][] {
+  const rows: Odds[][] = [];
   let prev: Dist[] = [];
   for (const round of bracket.rounds) {
     const items = round.games.map(game => gameDist(game, form));
@@ -96,10 +106,14 @@ export function titleOdds(bracket: Bracket, form: TeamForm | undefined): { teamI
       items.push(playOff(prev[2 * idx] ?? new Map(), prev[2 * idx + 1], form));
     }
     if (items.length) prev = items;
+    rows.push(items.map(ranked));
   }
-  if (prev.length !== 1) return [];
-  return [...prev[0]]
-    .filter(([, odds]) => odds > 0)
-    .map(([teamId, odds]) => ({ teamId, odds }))
-    .sort((a, b) => b.odds - a.odds || a.teamId - b.teamId);
+  return rows;
+}
+
+// Each team's chance to win the title: who comes out of the last round's one slot. Highest first.
+export function titleOdds(bracket: Bracket, form: TeamForm | undefined): Odds {
+  if (bracket.champion) return [{ teamId: bracket.champion.teamId, odds: 1 }];
+  const last = slotOdds(bracket, form).filter(row => row.length).pop();
+  return last && last.length === 1 ? last[0] : [];
 }

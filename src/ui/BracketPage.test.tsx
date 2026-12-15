@@ -137,3 +137,70 @@ it('never rounds a live chance to 0% or 100%', async () => {
   const { oddsLabel } = await import('./BracketPage');
   expect([1, 0.999, 0.5, 0.004, 0.0451].map(oddsLabel)).toEqual(['100%', '>99%', '50%', '<1%', '5%']);
 });
+
+const traced: Bracket = {
+  ...live,
+  slotOdds: [
+    [[{ teamId: 1, odds: 1 }], [{ teamId: 3, odds: 0.9 }, { teamId: 6, odds: 0.1 }]],
+    [[{ teamId: 1, odds: 0.6 }, { teamId: 3, odds: 0.3 }, { teamId: 6, odds: 0.1 }]],
+    [],
+  ],
+};
+
+it('traces a picked team: its cards and lines on the path, the rest faded, and the walk below', () => {
+  const out = renderToStaticMarkup(<BracketPage bracket={traced} subtitle="LEAGUE · PLAYOFFS" initialTeam={3} />);
+
+  expect(out).toContain('data-title-path="3"');
+  // Its live quarterfinal and the open slots it would reach.
+  expect(out.match(/data-on-path="true"/g)).toHaveLength(3);
+  expect(out).toMatch(/data-bracket-game="102" data-on-path="true"/);
+  expect(out).toMatch(/data-bracket-side="3"[^>]*data-picked="true"/);
+  expect(out).toContain('opacity:0.35');
+  expect(out.match(/data-path-line="out"/g)).toHaveLength(3);
+  expect(out.match(/data-path-line="in"/g)).toHaveLength(3);
+  expect(out).toContain('PLAYING #6 TEAM 6 · 80.0–12.0 · WIN 90%');
+  expect(out).toContain('VS #1 TEAM 1 (100%) · WIN 30%');
+  expect(out).toContain('data-title-path-clear');
+  expect(out).toContain('TAP A TEAM TO TRACE ITS PATH');
+});
+
+it('names a beaten team’s loss and its bench, and lights a champion’s road to the trophy', () => {
+  const done: Bracket = {
+    currentPeriod: 16,
+    lastRegularWeek: 14,
+    champion: team(2, 120, true),
+    rounds: [
+      {
+        period: 15,
+        weeks: [15],
+        label: 'SEMIFINALS',
+        open: 0,
+        games: [
+          { id: 1, period: 15, tier: 'WINNERS_BRACKET', state: 'final', home: team(1, 100), away: team(4, 110.5, true), coulda: { teamId: 1, value: 131.2 } },
+          { id: 2, period: 15, tier: 'WINNERS_BRACKET', state: 'final', home: team(2, 130, true), away: team(3, 90) },
+        ],
+      },
+      { period: 16, weeks: [16], label: 'CHAMPIONSHIP', open: 0, games: [{ id: 3, period: 16, tier: 'WINNERS_BRACKET', state: 'final', home: team(4, 99), away: team(2, 120, true) }] },
+    ],
+    consolation: [],
+  };
+
+  const lost = renderToStaticMarkup(<BracketPage bracket={done} subtitle="" initialTeam={1} />);
+  expect(lost).toContain('LOST TO #4 TEAM 4 · 100.0–110.5 · COULDA BEEN 131.2');
+  expect(lost).toContain('ELIMINATED');
+  expect(lost).not.toContain('data-path-line="out"');
+
+  const champ = renderToStaticMarkup(<BracketPage bracket={done} subtitle="" initialTeam={2} />);
+  expect(champ).toContain('BEAT #3 TEAM 3 · 130.0–90.0');
+  expect(champ).toContain('BEAT #4 TEAM 4 · 120.0–99.0');
+  expect(champ).toContain('CHAMPIONS');
+  expect(champ.match(/data-path-line="in"/g)).toHaveLength(2);
+});
+
+it('traces nothing until a team is picked, or when the picked team is not in the bracket', () => {
+  expect(html(traced)).not.toContain('data-title-path');
+  expect(html(traced)).not.toContain('data-on-path');
+  const gone = renderToStaticMarkup(<BracketPage bracket={traced} subtitle="" initialTeam={42} />);
+  expect(gone).not.toContain('data-title-path');
+  expect(gone).toContain('role="button"');
+});

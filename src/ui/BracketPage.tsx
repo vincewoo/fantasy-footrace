@@ -1,5 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useState } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { Bracket, BracketGame, BracketRound, BracketSide } from '../espn/bracket';
+import { titlePath, type PathStep, type TitlePath } from '../espn/titlePath';
 import { fmt } from '../model/derive';
 import { matchupHref } from './route';
 import { Trophy } from './Trophy';
@@ -9,6 +11,9 @@ const CREAM = '#fffaf0';
 const GOLD = '#ffd23f';
 const WIN_BG = '#fff3b0';
 const LCD = '#cdef8a';
+// The traced team's colour: its cards, its lines and its row.
+const PATH = '#4a82f0';
+const PATH_BG = '#d9e6ff';
 const LILITA = "'Lilita One', sans-serif";
 const SILK = "'Silkscreen', monospace";
 
@@ -30,8 +35,28 @@ const CARD: CSSProperties = {
 
 export interface BracketPageProps {
   bracket: Bracket;
+  // A team to trace from the first render (the page otherwise starts with none).
+  initialTeam?: number;
   subtitle: string;
   headerExtra?: ReactNode;
+}
+
+// Click or Enter/Space on anything that names a team traces that team's path.
+type Pick = (teamId: number) => void;
+
+function pickable(teamId: number, onPick?: Pick): Record<string, unknown> {
+  if (!onPick) return {};
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'data-pick': teamId,
+    onClick: () => onPick(teamId),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onPick(teamId);
+    },
+  };
 }
 
 function Seed({ seed }: { seed?: number }): JSX.Element {
@@ -42,19 +67,22 @@ function Seed({ seed }: { seed?: number }): JSX.Element {
   );
 }
 
-function SideRow(props: { side: BracketSide; game: BracketGame; top: boolean }): JSX.Element {
-  const { side, game, top } = props;
+function SideRow(props: { side: BracketSide; game: BracketGame; top: boolean; picked?: boolean; onPick?: Pick }): JSX.Element {
+  const { side, game, top, picked } = props;
   const lost = game.state === 'final' && game.away !== undefined && !side.won;
   return (
     <div
       data-bracket-side={side.teamId}
       data-won={side.won ? 'true' : undefined}
+      data-picked={picked ? 'true' : undefined}
+      {...pickable(side.teamId, props.onPick)}
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 8,
         padding: '8px 10px',
-        background: side.won ? WIN_BG : 'transparent',
+        cursor: props.onPick ? 'pointer' : 'default',
+        background: picked ? PATH_BG : side.won ? WIN_BG : 'transparent',
         borderTop: top ? 'none' : '2px dashed #cfc5ad',
         opacity: lost ? 0.5 : 1,
       }}
@@ -71,7 +99,17 @@ function SideRow(props: { side: BracketSide; game: BracketGame; top: boolean }):
   );
 }
 
-function GameCard({ game }: { game: BracketGame }): JSX.Element {
+// How a card sits against the traced team's path: on it, off it (faded), or no team traced.
+type Trace = 'on' | 'off' | undefined;
+
+function traceStyle(trace: Trace): CSSProperties {
+  if (trace === 'on') return { boxShadow: `0 4px 0 ${INK}, 0 0 0 4px ${PATH}` };
+  if (trace === 'off') return { opacity: 0.35 };
+  return {};
+}
+
+function GameCard(props: { game: BracketGame; trace?: Trace; pickedId?: number; onPick?: Pick }): JSX.Element {
+  const { game, trace, pickedId, onPick } = props;
   const footer =
     game.away === undefined
       ? null
@@ -86,10 +124,10 @@ function GameCard({ game }: { game: BracketGame }): JSX.Element {
   // Hindsight stings most when the best lineup on the bench would have beaten the winner.
   const couldaWon = !!(coulda && winner && coulda.value > winner.score);
   return (
-    <div data-bracket-game={game.id} style={CARD}>
-      <SideRow side={game.home} game={game} top />
+    <div data-bracket-game={game.id} data-on-path={trace === 'on' ? 'true' : undefined} style={{ ...CARD, ...traceStyle(trace) }}>
+      <SideRow side={game.home} game={game} top picked={game.home.teamId === pickedId} onPick={onPick} />
       {game.away ? (
-        <SideRow side={game.away} game={game} top={false} />
+        <SideRow side={game.away} game={game} top={false} picked={game.away.teamId === pickedId} onPick={onPick} />
       ) : (
         <div style={{ padding: '8px 10px', borderTop: '2px dashed #cfc5ad', fontFamily: SILK, fontSize: 11, color: '#5b5566' }}>BYE</div>
       )}
@@ -123,9 +161,24 @@ function GameCard({ game }: { game: BracketGame }): JSX.Element {
   );
 }
 
-function OpenSlot(): JSX.Element {
+function OpenSlot({ trace }: { trace?: Trace }): JSX.Element {
+  const on = trace === 'on';
   return (
-    <div data-bracket-open style={{ border: '3px dashed #9d947f', borderRadius: 12, padding: '22px 10px', textAlign: 'center', fontFamily: SILK, fontSize: 11, color: '#7a7262' }}>
+    <div
+      data-bracket-open
+      data-on-path={on ? 'true' : undefined}
+      style={{
+        border: `3px dashed ${on ? PATH : '#9d947f'}`,
+        borderRadius: 12,
+        padding: '22px 10px',
+        textAlign: 'center',
+        fontFamily: SILK,
+        fontSize: 11,
+        color: on ? PATH : '#7a7262',
+        background: on ? PATH_BG : 'transparent',
+        opacity: trace === 'off' ? 0.35 : 1,
+      }}
+    >
       TBD
     </div>
   );
@@ -146,18 +199,21 @@ function RoundHead({ round, current }: { round: BracketRound; current: boolean }
 // The space between rounds, and the bracket lines drawn across it.
 const GAP = 32;
 const LINE = '3px solid #9d947f';
+const PATH_LINE = '3px solid ' + PATH;
 const STUB: CSSProperties = { position: 'absolute', top: '50%', width: GAP / 2, marginTop: -1.5, borderTop: LINE };
+const PATH_STUB: CSSProperties = { ...STUB, borderTop: PATH_LINE, zIndex: 1 };
 
 // One card's share of a round's height, so each card sits level with the middle of the two that feed it.
 // Lines leave each card to the right and join its pair; a later round's card takes a line in from the left.
-function Slot(props: { index: number; count: number; fromLeft: boolean; children: ReactNode }): JSX.Element {
-  const { index, count, fromLeft } = props;
+// On the traced team's path, the line it came in on and the line it goes on by are drawn blue.
+function Slot(props: { index: number; count: number; fromLeft: boolean; pathIn?: boolean; pathOut?: boolean; children: ReactNode }): JSX.Element {
+  const { index, count, fromLeft, pathIn, pathOut } = props;
   const partner = index % 2 === 0 ? index + 1 : index - 1;
   return (
     <div data-bracket-slot style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', position: 'relative', padding: '7px 0' }}>
-      {fromLeft ? <div style={{ ...STUB, left: -GAP / 2 }} /> : null}
+      {fromLeft ? <div data-path-line={pathIn ? 'in' : undefined} style={{ ...(pathIn ? PATH_STUB : STUB), left: -GAP / 2 }} /> : null}
       {props.children}
-      <div style={{ ...STUB, right: -GAP / 2 }} />
+      <div data-path-line={pathOut ? 'out' : undefined} style={{ ...(pathOut ? PATH_STUB : STUB), right: -GAP / 2 }} />
       {partner < count ? (
         <div
           data-bracket-join
@@ -165,7 +221,8 @@ function Slot(props: { index: number; count: number; fromLeft: boolean; children
             position: 'absolute',
             right: -GAP / 2,
             marginRight: -1.5,
-            borderRight: LINE,
+            borderRight: pathOut ? PATH_LINE : LINE,
+            zIndex: pathOut ? 1 : undefined,
             ...(index % 2 === 0 ? { top: '50%', bottom: 0 } : { top: 0, bottom: '50%' }),
           }}
         />
@@ -190,7 +247,7 @@ function teamsOf(bracket: Bracket): Map<number, BracketSide> {
   return teams;
 }
 
-function TitleOdds({ bracket }: { bracket: Bracket }): JSX.Element | null {
+function TitleOdds({ bracket, pickedId, onPick }: { bracket: Bracket; pickedId?: number; onPick?: Pick }): JSX.Element | null {
   const odds = bracket.titleOdds;
   if (bracket.champion || !odds || odds.length < 2) return null;
   const teams = teamsOf(bracket);
@@ -204,7 +261,13 @@ function TitleOdds({ bracket }: { bracket: Bracket }): JSX.Element | null {
       {odds.map(({ teamId, odds: p }) => {
         const team = teams.get(teamId);
         return (
-          <div key={teamId} data-title-odds-team={teamId} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0,180px) minmax(0,1fr) 44px', gap: 8, alignItems: 'center' }}>
+          <div
+            key={teamId}
+            data-title-odds-team={teamId}
+            data-picked={teamId === pickedId ? 'true' : undefined}
+            {...pickable(teamId, onPick)}
+            style={{ display: 'grid', gridTemplateColumns: '24px minmax(0,180px) minmax(0,1fr) 44px', gap: 8, alignItems: 'center', cursor: onPick ? 'pointer' : 'default', margin: '0 -6px', padding: '2px 6px', borderRadius: 6, background: teamId === pickedId ? PATH_BG : 'transparent' }}
+          >
             <Seed seed={team?.seed} />
             <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{team?.name ?? `Team ${teamId}`}</div>
             <div style={{ height: 12, border: '2px solid ' + INK, borderRadius: 3, background: '#e9e1cc', overflow: 'hidden' }}>
@@ -218,12 +281,12 @@ function TitleOdds({ bracket }: { bracket: Bracket }): JSX.Element | null {
   );
 }
 
-function ChampionColumn({ champion, favorite }: { champion?: BracketSide; favorite?: { side: BracketSide; odds: number } }): JSX.Element {
+function ChampionColumn({ champion, favorite, lit }: { champion?: BracketSide; favorite?: { side: BracketSide; odds: number }; lit?: boolean }): JSX.Element {
   return (
     <div style={{ flex: '0 0 220px', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontFamily: LILITA, fontSize: 18, lineHeight: 1 }}>CHAMPION</div>
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', position: 'relative' }}>
-        <div style={{ ...STUB, left: -GAP / 2 }} />
+        <div data-path-line={lit ? 'in' : undefined} style={{ ...(lit ? PATH_STUB : STUB), left: -GAP / 2 }} />
         <div data-bracket-champion={champion?.teamId} style={{ ...CARD, width: '100%', padding: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: champion ? WIN_BG : CREAM, textAlign: 'center' }}>
           <Trophy />
           {champion ? (
@@ -253,6 +316,100 @@ function favoriteOf(bracket: Bracket): { side: BracketSide; odds: number } | und
   return top && side && (bracket.titleOdds?.length ?? 0) > 1 ? { side, odds: top.odds } : undefined;
 }
 
+function nameOf(side: BracketSide | undefined, teamId: number): string {
+  const name = (side?.name ?? `Team ${teamId}`).toUpperCase();
+  return side?.seed !== undefined ? `#${side.seed} ${name}` : name;
+}
+
+function score(a: BracketSide, b: BracketSide): string {
+  return `${fmt(a.score)}–${fmt(b.score)}`;
+}
+
+// One line of the walk: what happened in that round, or who might be waiting there.
+export function stepText(step: PathStep, team: BracketSide, teams: Map<number, BracketSide>): string {
+  const opp = step.opponent;
+  // The team's own side in that round's game, for that round's score.
+  const me = step.game?.away?.teamId === team.teamId ? step.game.away : step.game?.home.teamId === team.teamId ? step.game.home : team;
+  const win = step.win !== undefined ? ` · WIN ${oddsLabel(step.win)}` : '';
+  switch (step.kind) {
+    case 'bye':
+      return 'FIRST-ROUND BYE';
+    case 'won':
+      return `BEAT ${nameOf(opp, opp?.teamId ?? 0)} · ${opp ? score(me, opp) : ''}`;
+    case 'tied':
+      return `TIED ${nameOf(opp, opp?.teamId ?? 0)} · ${opp ? score(me, opp) : ''}`;
+    case 'lost': {
+      const coulda = step.game?.coulda;
+      const bench = coulda && coulda.teamId === team.teamId ? ` · COULDA BEEN ${fmt(coulda.value)}` : '';
+      return `LOST TO ${nameOf(opp, opp?.teamId ?? 0)} · ${opp ? score(me, opp) : ''}${bench}`;
+    }
+    case 'now':
+      return `PLAYING ${nameOf(opp, opp?.teamId ?? 0)} · ${opp ? score(me, opp) : ''}${win}`;
+    case 'next':
+      return `VS ${nameOf(opp, opp?.teamId ?? 0)}${win}`;
+    case 'ahead': {
+      const rivals = (step.rivals ?? []).slice(0, 3);
+      if (!rivals.length) return `NO OPPONENT YET${win}`;
+      const names = rivals.map(r => `${nameOf(teams.get(r.teamId), r.teamId)} (${oddsLabel(r.odds)})`).join(' OR ');
+      const more = (step.rivals ?? []).length > rivals.length ? ' …' : '';
+      return `VS ${names}${more}${win}`;
+    }
+  }
+}
+
+const STEP_MARK: Record<PathStep['kind'], { label: string; bg: string; fg: string }> = {
+  won: { label: 'W', bg: GOLD, fg: INK },
+  bye: { label: 'BYE', bg: '#e9e1cc', fg: INK },
+  lost: { label: 'L', bg: '#c23e27', fg: CREAM },
+  tied: { label: 'T', bg: '#e9e1cc', fg: INK },
+  now: { label: 'LIVE', bg: '#c23e27', fg: CREAM },
+  next: { label: 'NEXT', bg: PATH, fg: CREAM },
+  ahead: { label: '?', bg: PATH_BG, fg: PATH },
+};
+
+function TitlePathPanel(props: { bracket: Bracket; path: TitlePath; onClear: () => void }): JSX.Element {
+  const { bracket, path, onClear } = props;
+  const teams = teamsOf(bracket);
+  const champ = bracket.champion?.teamId === path.team.teamId;
+  const odds = bracket.titleOdds?.find(o => o.teamId === path.team.teamId)?.odds;
+  const verdict = champ ? 'CHAMPIONS' : !path.alive ? 'ELIMINATED' : bracket.titleOdds ? `TITLE ${oddsLabel(odds ?? 0)}` : '';
+  return (
+    <div data-title-path={path.team.teamId} style={{ ...CARD, borderColor: PATH, boxShadow: '0 4px 0 ' + PATH, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Seed seed={path.team.seed} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1.1 }}>{`${path.team.name}: path to the title`}</div>
+          <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{path.team.owner.toUpperCase()}</div>
+        </div>
+        {verdict ? (
+          <div data-title-path-verdict style={{ fontFamily: SILK, fontSize: 12, fontWeight: 700, color: !path.alive ? '#c23e27' : INK, whiteSpace: 'nowrap' }}>{verdict}</div>
+        ) : null}
+        <button
+          type="button"
+          data-title-path-clear
+          onClick={onClear}
+          style={{ fontFamily: SILK, fontSize: 10, padding: '5px 9px', background: CREAM, color: INK, border: '2px solid ' + INK, borderRadius: 6, cursor: 'pointer' }}
+        >
+          CLEAR
+        </button>
+      </div>
+      {path.steps.map(step => {
+        const mark = STEP_MARK[step.kind];
+        return (
+          <div key={step.round.period} data-title-path-step={step.kind} style={{ display: 'grid', gridTemplateColumns: '120px 44px minmax(0,1fr)', gap: 10, alignItems: 'center' }}>
+            <div style={{ fontFamily: LILITA, fontSize: 14, lineHeight: 1 }}>{step.round.label}</div>
+            <div style={{ fontFamily: SILK, fontSize: 9, textAlign: 'center', padding: '3px 0', borderRadius: 4, border: '2px solid ' + INK, background: mark.bg, color: mark.fg }}>{mark.label}</div>
+            <div style={{ fontFamily: SILK, fontSize: 10, lineHeight: 1.4, color: step.kind === 'lost' ? '#8a2a1a' : INK }}>{stepText(step, path.team, teams)}</div>
+          </div>
+        );
+      })}
+      {path.alive && !champ && path.steps.length && path.steps[path.steps.length - 1].roundIndex === bracket.rounds.length - 1 ? (
+        <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>WIN THAT AND THE TROPHY IS YOURS.</div>
+      ) : null}
+    </div>
+  );
+}
+
 function statusOf(bracket: Bracket): string {
   if (bracket.champion) return `CHAMPIONS: ${bracket.champion.name.toUpperCase()}`;
   const current = bracket.rounds.find(r => r.period === bracket.currentPeriod);
@@ -261,8 +418,17 @@ function statusOf(bracket: Bracket): string {
   return 'PLAYOFFS';
 }
 
-export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps): JSX.Element {
+export function BracketPage({ bracket, subtitle, headerExtra, initialTeam }: BracketPageProps): JSX.Element {
   const filled = bracket.rounds.some(r => r.games.length > 0);
+  const [picked, setPicked] = useState<number | undefined>(initialTeam);
+  const pick: Pick = teamId => setPicked(current => (current === teamId ? undefined : teamId));
+  // A team that's dropped out of the bracket (a refresh, a new season) just clears the trace.
+  const path = picked !== undefined ? titlePath(bracket, picked) : null;
+  const pathSlot = new Map<number, number>();
+  for (const step of path?.steps ?? []) pathSlot.set(step.roundIndex, step.slot);
+  const lastStep = path?.steps[path.steps.length - 1];
+  const continues = (r: number): boolean => pathSlot.has(r + 1) || (!!path?.alive && r === bracket.rounds.length - 1 && lastStep?.roundIndex === r);
+  const traceOf = (r: number, i: number): Trace => (!path ? undefined : pathSlot.get(r) === i ? 'on' : 'off');
 
   return (
     <div data-bracket style={{ minHeight: '100vh', background: '#efe8d6', color: INK, fontFamily: "'Nunito', sans-serif", padding: '16px 14px 40px' }}>
@@ -284,7 +450,7 @@ export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps
               <div style={{ width: 8, height: 8, background: bracket.champion ? GOLD : LCD }} />
               {statusOf(bracket)}
             </div>
-            <div style={{ whiteSpace: 'nowrap' }}>{filled ? 'TAP A LIVE GAME TO WATCH IT' : ''}</div>
+            <div style={{ whiteSpace: 'nowrap' }}>{filled ? 'TAP A TEAM TO TRACE ITS PATH' : ''}</div>
           </div>
         </div>
 
@@ -298,15 +464,24 @@ export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps
           <div style={{ display: 'flex', gap: GAP, overflowX: 'auto', paddingBottom: 8, alignItems: 'stretch' }}>
             {bracket.rounds.map((round, r) => {
               const cards = [
-                ...round.games.map(game => <GameCard key={game.id} game={game} />),
-                ...Array.from({ length: round.open }, (_, i) => <OpenSlot key={`open-${i}`} />),
+                ...round.games.map((game, i) => (
+                  <GameCard key={game.id} game={game} trace={traceOf(r, i)} pickedId={path ? picked : undefined} onPick={pick} />
+                )),
+                ...Array.from({ length: round.open }, (_, j) => <OpenSlot key={`open-${j}`} trace={traceOf(r, round.games.length + j)} />),
               ];
               return (
                 <div key={round.period} data-bracket-round={round.period} style={{ flex: '0 0 260px', display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <RoundHead round={round} current={round.period === bracket.currentPeriod} />
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                     {cards.map((card, i) => (
-                      <Slot key={card.key} index={i} count={cards.length} fromLeft={r > 0}>
+                      <Slot
+                        key={card.key}
+                        index={i}
+                        count={cards.length}
+                        fromLeft={r > 0}
+                        pathIn={pathSlot.get(r) === i && pathSlot.has(r - 1)}
+                        pathOut={pathSlot.get(r) === i && continues(r)}
+                      >
                         {card}
                       </Slot>
                     ))}
@@ -314,11 +489,13 @@ export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps
                 </div>
               );
             })}
-            <ChampionColumn champion={bracket.champion} favorite={favoriteOf(bracket)} />
+            <ChampionColumn champion={bracket.champion} favorite={favoriteOf(bracket)} lit={!!lastStep && continues(lastStep.roundIndex) && lastStep.roundIndex === bracket.rounds.length - 1} />
           </div>
         )}
 
-        {filled ? <TitleOdds bracket={bracket} /> : null}
+        {path ? <TitlePathPanel bracket={bracket} path={path} onClear={() => setPicked(undefined)} /> : null}
+
+        {filled ? <TitleOdds bracket={bracket} pickedId={path ? picked : undefined} onPick={pick} /> : null}
 
         {bracket.consolation.length ? (
           <div data-bracket-consolation style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
