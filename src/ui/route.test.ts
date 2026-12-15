@@ -20,3 +20,9 @@ it('writes every view back to a hash it reads the same way', () => {
   }
   expect(matchupHref(5)).toBe('#team/5');
 });
+
+it('reads and writes the playoff bracket', () => {
+  expect(parseView('#bracket')).toEqual({ kind: 'bracket' });
+  expect(viewHref({ kind: 'bracket' })).toBe('#bracket');
+  expect(parseView(viewHref({ kind: 'bracket' }))).toEqual({ kind: 'bracket' });
+});
