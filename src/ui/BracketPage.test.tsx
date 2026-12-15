@@ -109,3 +109,31 @@ it('stamps a loser with what its bench held, and COULDA WON when that beats the 
   expect(ouch).toContain('data-coulda-won');
   expect(ouch).toContain('COULDA WON');
 });
+
+it('lists every live team’s title odds and names the favourite', () => {
+  const out = html({
+    ...live,
+    titleOdds: [
+      { teamId: 1, odds: 0.41 },
+      { teamId: 3, odds: 0.3 },
+      { teamId: 6, odds: 0.004 },
+    ],
+  });
+
+  expect(out).toContain('data-title-odds');
+  expect(out.match(/data-title-odds-team=/g)).toHaveLength(3);
+  expect(out).toContain('>41%<');
+  expect(out).toContain('>&lt;1%<');
+  expect(out).toContain('data-title-favorite="1"');
+  expect(out).toContain('FAVORITE: TEAM 1 41%');
+});
+
+it('hides the odds once there is a champion or nothing to compare', () => {
+  expect(html({ ...live, titleOdds: [{ teamId: 1, odds: 1 }], champion: team(1, 100, true) })).not.toContain('data-title-odds');
+  expect(html(live)).not.toContain('data-title-odds');
+});
+
+it('never rounds a live chance to 0% or 100%', async () => {
+  const { oddsLabel } = await import('./BracketPage');
+  expect([1, 0.999, 0.5, 0.004, 0.0451].map(oddsLabel)).toEqual(['100%', '>99%', '50%', '<1%', '5%']);
+});

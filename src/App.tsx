@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadLeagueInfo, loadLiveSlate, pollLive, type LeagueInfo, type LiveSlate } from './espn/load';
 import { loadBracket, type Bracket } from './espn/bracket';
 import { mnfOf } from './espn/mnf';
+import type { TeamForm } from './espn/titleOdds';
 import { fetchScoreboard, gamesOf, statusesByTeam, withGameStatus, type GameStatus, type TickerGame } from './espn/scoreboard';
 import { timeLabel } from './espn/timeline';
 import { NoMatchupError } from './espn/slate';
@@ -61,6 +62,8 @@ export default function App() {
   const infoRef = useRef<LeagueInfo | null>(null);
   // Losers' Coulda Been from finished playoff weeks, read once per visit and kept across bracket polls.
   const couldaRef = useRef(new Map<string, number>());
+  // The teams' regular-season form for the title odds, read once per visit.
+  const formRef = useRef<{ value?: TeamForm }>({});
   infoRef.current = info;
   const team = view.kind === 'matchup' && info?.teams.some(t => t.id === view.team) ? view.team : null;
   // The scoreboard and Monday night read the same week board, so moving between them costs no fetch.
@@ -206,7 +209,7 @@ export default function App() {
     if (!info || !onBracket) return;
     let ignore = false;
     const read = () =>
-      loadBracket(info, { coulda: couldaRef.current }).then(next => {
+      loadBracket(info, { coulda: couldaRef.current, form: formRef.current }).then(next => {
         if (!ignore) setBracket(next);
       });
     setError(null);

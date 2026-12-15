@@ -174,7 +174,51 @@ function Slot(props: { index: number; count: number; fromLeft: boolean; children
   );
 }
 
-function ChampionColumn({ champion }: { champion?: BracketSide }): JSX.Element {
+// "34%", with the extremes kept honest: a long shot is never 0% and a near-lock is never 100% until it's won.
+export function oddsLabel(odds: number): string {
+  if (odds >= 1) return '100%';
+  if (odds > 0.995) return '>99%';
+  if (odds < 0.005) return '<1%';
+  return `${Math.round(odds * 100)}%`;
+}
+
+function teamsOf(bracket: Bracket): Map<number, BracketSide> {
+  const teams = new Map<number, BracketSide>();
+  for (const game of bracket.rounds.flatMap(round => round.games)) {
+    for (const side of game.away ? [game.home, game.away] : [game.home]) teams.set(side.teamId, side);
+  }
+  return teams;
+}
+
+function TitleOdds({ bracket }: { bracket: Bracket }): JSX.Element | null {
+  const odds = bracket.titleOdds;
+  if (bracket.champion || !odds || odds.length < 2) return null;
+  const teams = teamsOf(bracket);
+  const top = odds[0].odds;
+  return (
+    <div data-title-odds style={{ ...CARD, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>Title odds</div>
+        <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>FROM REGULAR-SEASON SCORING AND ESPN'S LIVE ODDS</div>
+      </div>
+      {odds.map(({ teamId, odds: p }) => {
+        const team = teams.get(teamId);
+        return (
+          <div key={teamId} data-title-odds-team={teamId} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0,180px) minmax(0,1fr) 44px', gap: 8, alignItems: 'center' }}>
+            <Seed seed={team?.seed} />
+            <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{team?.name ?? `Team ${teamId}`}</div>
+            <div style={{ height: 12, border: '2px solid ' + INK, borderRadius: 3, background: '#e9e1cc', overflow: 'hidden' }}>
+              <div style={{ width: `${Math.max(1, p * 100)}%`, height: '100%', background: p === top ? GOLD : '#9d947f' }} />
+            </div>
+            <div style={{ fontFamily: SILK, fontSize: 12, fontWeight: 700, textAlign: 'right' }}>{oddsLabel(p)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChampionColumn({ champion, favorite }: { champion?: BracketSide; favorite?: { side: BracketSide; odds: number } }): JSX.Element {
   return (
     <div style={{ flex: '0 0 220px', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontFamily: LILITA, fontSize: 18, lineHeight: 1 }}>CHAMPION</div>
@@ -188,12 +232,25 @@ function ChampionColumn({ champion }: { champion?: BracketSide }): JSX.Element {
               <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{champion.owner.toUpperCase()}</div>
             </>
           ) : (
-            <div style={{ fontFamily: SILK, fontSize: 10, color: '#5b5566' }}>TO BE CROWNED</div>
+            <>
+              <div style={{ fontFamily: SILK, fontSize: 10, color: '#5b5566' }}>TO BE CROWNED</div>
+              {favorite ? (
+                <div data-title-favorite={favorite.side.teamId} style={{ fontFamily: SILK, fontSize: 9, color: INK, lineHeight: 1.4 }}>
+                  {`FAVORITE: ${favorite.side.name.toUpperCase()} ${oddsLabel(favorite.odds)}`}
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+function favoriteOf(bracket: Bracket): { side: BracketSide; odds: number } | undefined {
+  const top = bracket.titleOdds?.[0];
+  const side = top && teamsOf(bracket).get(top.teamId);
+  return top && side && (bracket.titleOdds?.length ?? 0) > 1 ? { side, odds: top.odds } : undefined;
 }
 
 function statusOf(bracket: Bracket): string {
@@ -257,9 +314,11 @@ export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps
                 </div>
               );
             })}
-            <ChampionColumn champion={bracket.champion} />
+            <ChampionColumn champion={bracket.champion} favorite={favoriteOf(bracket)} />
           </div>
         )}
+
+        {filled ? <TitleOdds bracket={bracket} /> : null}
 
         {bracket.consolation.length ? (
           <div data-bracket-consolation style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

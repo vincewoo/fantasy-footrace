@@ -3,6 +3,7 @@ import type { LeagueInfo } from './load';
 import { fetchSeason } from './client';
 import { loadCoulda } from './playoffCoulda';
 import { playoffPeriodsOf, roundLabel, seedsOf, WINNERS } from './stakes';
+import { formOf, titleOdds, type TeamForm } from './titleOdds';
 import { scheduleOf } from './week';
 
 export type GameState = 'pre' | 'now' | 'final';
@@ -26,6 +27,8 @@ export interface BracketGame {
   away?: BracketSide;
   // The loser's hindsight-best score, once the game is final and that week's rosters have been read.
   coulda?: { teamId: number; value: number };
+  // ESPN's live chance that the home side wins, while the game is on.
+  homeWin?: number;
 }
 
 export interface BracketRound {
@@ -44,6 +47,8 @@ export interface Bracket {
   champion?: BracketSide;
   // The last regular-season NFL week, for "the bracket sets after week n" before the playoffs.
   lastRegularWeek?: number;
+  // Each team still alive and its chance to win the title, highest first.
+  titleOdds?: { teamId: number; odds: number }[];
 }
 
 export { playoffOf, playoffPeriodsOf } from './stakes';
@@ -134,7 +139,9 @@ export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
     const away = entry.away ? sideOf(entry.away, entry, entry.winner === 'AWAY') : undefined;
     const state: GameState =
       decided(entry) || period < info.week ? 'final' : period === info.week ? 'now' : 'pre';
-    games.push({ id: entry.id, period, tier, state, home, ...(away ? { away } : {}) });
+    const win = Number(entry.home?.winProbability);
+    const homeWin = state === 'now' && away && entry.home?.winProbability != null && Number.isFinite(win) ? Math.min(1, Math.max(0, win)) : undefined;
+    games.push({ id: entry.id, period, tier, state, home, ...(away ? { away } : {}), ...(homeWin !== undefined ? { homeWin } : {}) });
   }
 
   const byGame = (a: BracketGame, b: BracketGame) => bestSeed(a) - bestSeed(b) || a.id - b.id;
@@ -205,9 +212,20 @@ export function withCoulda(bracket: Bracket, coulda: Map<string, number>, settin
   return { ...bracket, rounds: bracket.rounds.map(round => ({ ...round, games: round.games.map(stamp) })) };
 }
 
+// Each team's regular-season form, read once: the regular season is over by the time the bracket matters.
+async function loadForm(info: LeagueInfo, fetchImpl?: typeof fetch): Promise<TeamForm | undefined> {
+  const regular = Number(info.raw?.settings?.scheduleSettings?.matchupPeriodCount);
+  if (!Number.isFinite(regular) || regular <= 0) return undefined;
+  const raw = await fetchLeague(['mMatchupScore'], {
+    filter: { schedule: { filterMatchupPeriodIds: { value: Array.from({ length: regular }, (_, i) => i + 1) } } },
+    fetchImpl,
+  });
+  return formOf(scheduleOf(raw), regular);
+}
+
 export async function loadBracket(
   info: LeagueInfo,
-  opts: { fetchImpl?: typeof fetch; coulda?: Map<string, number> } = {},
+  opts: { fetchImpl?: typeof fetch; coulda?: Map<string, number>; form?: { value?: TeamForm } } = {},
 ): Promise<Bracket> {
   const settings = info.raw?.settings;
   const periods = playoffPeriodsOf(settings);
@@ -240,5 +258,19 @@ export async function loadBracket(
       }),
     );
   }
-  return withCoulda(bracket, cache, settings);
+  const stamped = withCoulda(bracket, cache, settings);
+
+  // Odds only mean something once there is a bracket to run them through.
+  if (!bracket.rounds.some(round => round.games.length)) return stamped;
+  // The regular-season read is the caller's to ask for, by handing in somewhere to keep it.
+  const held = opts.form ?? {};
+  if (opts.form && held.value === undefined) {
+    try {
+      held.value = await loadForm(info, opts.fetchImpl);
+    } catch {
+      // without form every unplayed game is a coin flip, and the next read tries again
+    }
+  }
+  const odds = titleOdds(stamped, held.value);
+  return odds.length ? { ...stamped, titleOdds: odds } : stamped;
 }
