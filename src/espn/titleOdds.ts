@@ -51,11 +51,11 @@ export function beats(form: TeamForm | undefined, a: number, b: number): number 
   return phi((ma - mb) / (form!.sd * Math.SQRT2));
 }
 
-type Dist = Map<number, number>;
+export type Dist = Map<number, number>;
 
 // Who comes out of one game: certain once it's final (a tie splits), ESPN's live chance while it's on,
 // the teams' form before it starts.
-function gameDist(game: BracketGame, form: TeamForm | undefined): Dist {
+export function gameDist(game: BracketGame, form: TeamForm | undefined): Dist {
   const home = game.home.teamId;
   if (!game.away) return new Map([[home, 1]]);
   const away = game.away.teamId;
@@ -70,7 +70,7 @@ function gameDist(game: BracketGame, form: TeamForm | undefined): Dist {
 }
 
 // The winner of a game whose two teams are themselves still uncertain.
-function playOff(a: Dist, b: Dist | undefined, form: TeamForm | undefined): Dist {
+export function playOff(a: Dist, b: Dist | undefined, form: TeamForm | undefined): Dist {
   if (!b || b.size === 0) return a;
   if (a.size === 0) return b;
   const out: Dist = new Map();
@@ -86,7 +86,7 @@ function playOff(a: Dist, b: Dist | undefined, form: TeamForm | undefined): Dist
 
 export type Odds = { teamId: number; odds: number }[];
 
-function ranked(dist: Dist): Odds {
+export function ranked(dist: Dist): Odds {
   return [...dist]
     .filter(([, odds]) => odds > 0)
     .map(([teamId, odds]) => ({ teamId, odds }))
@@ -116,4 +116,30 @@ export function titleOdds(bracket: Bracket, form: TeamForm | undefined): Odds {
   if (bracket.champion) return [{ teamId: bracket.champion.teamId, odds: 1 }];
   const last = slotOdds(bracket, form).filter(row => row.length).pop();
   return last && last.length === 1 ? last[0] : [];
+}
+
+
+// Who loses one game: the mirror of `gameDist`; nobody for a bye.
+export function loserDist(game: BracketGame, form: TeamForm | undefined): Dist {
+  if (!game.away) return new Map();
+  const win = gameDist(game, form);
+  return new Map([
+    [game.home.teamId, win.get(game.away.teamId) ?? 0],
+    [game.away.teamId, win.get(game.home.teamId) ?? 0],
+  ]);
+}
+
+// The loser of a game whose two teams are themselves still uncertain.
+export function loseOff(a: Dist, b: Dist | undefined, form: TeamForm | undefined): Dist {
+  if (!b || b.size === 0) return new Map();
+  if (a.size === 0) return new Map();
+  const out: Dist = new Map();
+  for (const [x, px] of a) {
+    for (const [y, py] of b) {
+      const p = beats(form, x, y);
+      out.set(x, (out.get(x) ?? 0) + px * py * (1 - p));
+      out.set(y, (out.get(y) ?? 0) + px * py * p);
+    }
+  }
+  return out;
 }

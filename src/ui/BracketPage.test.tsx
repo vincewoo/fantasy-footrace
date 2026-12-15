@@ -204,3 +204,32 @@ it('traces nothing until a team is picked, or when the picked team is not in the
   expect(gone).not.toContain('data-title-path');
   expect(gone).toContain('role="button"');
 });
+
+it('draws both placement ladders like ESPN, with TBD slots, routes and Loser’s Lounge odds', async () => {
+  const { buildBracket } = await import('../espn/bracket');
+  const { loungeOdds } = await import('../espn/ladder');
+  const periods: Record<string, number[]> = {};
+  for (let p = 1; p <= 17; p++) periods[String(p)] = [p];
+  const ids = Array.from({ length: 12 }, (_, i) => i + 1);
+  const info = {
+    week: 15,
+    name: 'League',
+    teams: ids.map(id => ({ id, name: `Team ${id}`, owner: `owner${id}` })),
+    raw: { settings: { scheduleSettings: { matchupPeriodCount: 14, matchupPeriods: periods } }, teams: ids.map(id => ({ id, playoffSeed: id })) },
+  };
+  const g = (id: number, tier: string, home: number, away: number) => ({ id, matchupPeriodId: 15, playoffTierType: tier, winner: 'UNDECIDED', home: { teamId: home }, away: { teamId: away } });
+  const built = buildBracket(info as any, [
+    g(1, 'WINNERS_BRACKET', 1, 8), g(2, 'WINNERS_BRACKET', 4, 5), g(3, 'WINNERS_BRACKET', 2, 7), g(4, 'WINNERS_BRACKET', 3, 6),
+    g(5, 'LOSERS_CONSOLATION_LADDER', 10, 9), g(6, 'LOSERS_CONSOLATION_LADDER', 12, 11),
+  ]);
+  const out = html({ ...built, loungeOdds: loungeOdds(built.ladders!, undefined) });
+
+  expect(out).toContain('data-ladder="WINNERS_CONSOLATION_LADDER"');
+  expect(out).toContain('data-ladder="LOSERS_CONSOLATION_LADDER"');
+  expect(out).toContain('GmC1 · W TO GmC3, L TO GmC4');
+  expect(out).toContain('GmC6 · LOSER TO THE LOUNGE');
+  expect(out).toContain('TBD · ROUND 2 · WEEK 16');
+  expect(out).toContain('LOSER GmC1');
+  expect(out).toContain('QUARTERFINAL LOSER');
+  expect(out.match(/data-lounge-odds-team=/g)).toHaveLength(4);
+});
