@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { Bracket, BracketGame, BracketRound, BracketSide } from '../espn/bracket';
+import { LOSERS, type Ladder, type LadderSlot } from '../espn/ladder';
 import { titlePath, type PathStep, type TitlePath } from '../espn/titlePath';
 import { fmt } from '../model/derive';
 import { matchupHref } from './route';
@@ -247,23 +248,30 @@ function teamsOf(bracket: Bracket): Map<number, BracketSide> {
   return teams;
 }
 
-function TitleOdds({ bracket, pickedId, onPick }: { bracket: Bracket; pickedId?: number; onPick?: Pick }): JSX.Element | null {
-  const odds = bracket.titleOdds;
-  if (bracket.champion || !odds || odds.length < 2) return null;
-  const teams = teamsOf(bracket);
-  const top = odds[0].odds;
+function OddsPanel(props: {
+  title: string;
+  note: string;
+  odds: { teamId: number; odds: number }[];
+  teams: Map<number, BracketSide>;
+  top: string;
+  attr: string;
+  pickedId?: number;
+  onPick?: Pick;
+}): JSX.Element {
+  const { odds, teams, pickedId, onPick } = props;
+  const lead = odds[0].odds;
   return (
-    <div data-title-odds style={{ ...CARD, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div {...{ [`data-${props.attr}`]: true }} style={{ ...CARD, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>Title odds</div>
-        <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>FROM REGULAR-SEASON SCORING AND ESPN'S LIVE ODDS</div>
+        <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>{props.title}</div>
+        <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{props.note}</div>
       </div>
       {odds.map(({ teamId, odds: p }) => {
         const team = teams.get(teamId);
         return (
           <div
             key={teamId}
-            data-title-odds-team={teamId}
+            {...{ [`data-${props.attr}-team`]: teamId }}
             data-picked={teamId === pickedId ? 'true' : undefined}
             {...pickable(teamId, onPick)}
             style={{ display: 'grid', gridTemplateColumns: '24px minmax(0,180px) minmax(0,1fr) 44px', gap: 8, alignItems: 'center', cursor: onPick ? 'pointer' : 'default', margin: '0 -6px', padding: '2px 6px', borderRadius: 6, background: teamId === pickedId ? PATH_BG : 'transparent' }}
@@ -271,12 +279,118 @@ function TitleOdds({ bracket, pickedId, onPick }: { bracket: Bracket; pickedId?:
             <Seed seed={team?.seed} />
             <div style={{ fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{team?.name ?? `Team ${teamId}`}</div>
             <div style={{ height: 12, border: '2px solid ' + INK, borderRadius: 3, background: '#e9e1cc', overflow: 'hidden' }}>
-              <div style={{ width: `${Math.max(1, p * 100)}%`, height: '100%', background: p === top ? GOLD : '#9d947f' }} />
+              <div style={{ width: `${Math.max(1, p * 100)}%`, height: '100%', background: p === lead ? props.top : '#9d947f' }} />
             </div>
             <div style={{ fontFamily: SILK, fontSize: 12, fontWeight: 700, textAlign: 'right' }}>{oddsLabel(p)}</div>
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function TitleOdds({ bracket, pickedId, onPick }: { bracket: Bracket; pickedId?: number; onPick?: Pick }): JSX.Element | null {
+  const odds = bracket.titleOdds;
+  if (bracket.champion || !odds || odds.length < 2) return null;
+  return (
+    <OddsPanel
+      title="Title odds"
+      note="FROM REGULAR-SEASON SCORING AND ESPN'S LIVE ODDS"
+      odds={odds}
+      teams={teamsOf(bracket)}
+      top={GOLD}
+      attr="title-odds"
+      pickedId={pickedId}
+      onPick={onPick}
+    />
+  );
+}
+
+const LOUNGE = '#8a6fb3';
+const LOUNGE_BG = '#e6dcf5';
+
+function ladderTeams(ladders: Ladder[]): Map<number, BracketSide> {
+  const teams = new Map<number, BracketSide>();
+  for (const slot of ladders.flatMap(l => l.rounds.flatMap(r => r.slots))) {
+    if (!slot.game) continue;
+    for (const side of slot.game.away ? [slot.game.home, slot.game.away] : [slot.game.home]) teams.set(side.teamId, side);
+  }
+  return teams;
+}
+
+// Who's headed for the Loser's Lounge: the odds while it's open, the team once the last-place game is lost.
+function LoungeOdds({ bracket }: { bracket: Bracket }): JSX.Element | null {
+  const odds = bracket.loungeOdds;
+  if (!odds?.length) return null;
+  const teams = ladderTeams(bracket.ladders ?? []);
+  if (odds.length === 1 && odds[0].odds >= 1) {
+    const team = teams.get(odds[0].teamId);
+    return (
+      <div data-lounge-team={odds[0].teamId} style={{ ...CARD, padding: '12px 14px', background: LOUNGE_BG, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Seed seed={team?.seed} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ fontFamily: SILK, fontSize: 10, color: '#5b5566' }}>WELCOME TO THE LOSER'S LOUNGE</div>
+          <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1.1 }}>{team?.name ?? `Team ${odds[0].teamId}`}</div>
+        </div>
+      </div>
+    );
+  }
+  return <OddsPanel title="Loser's Lounge odds" note="WHO LOSES THE LAST-PLACE GAME" odds={odds} teams={teams} top={LOUNGE} attr="lounge-odds" />;
+}
+
+
+function routeText(slot: LadderSlot, lounge: boolean): string {
+  if (lounge) return `${slot.code} · LOSER TO THE LOUNGE`;
+  const to = [slot.to?.W ? `W TO ${slot.to.W}` : '', slot.to?.L ? `L TO ${slot.to.L}` : ''].filter(Boolean).join(', ');
+  return to ? `${slot.code} · ${to}` : slot.code;
+}
+
+function TbdCard({ slot }: { slot: LadderSlot }): JSX.Element {
+  const rows = slot.feeds.length ? slot.feeds.map(feed => feed.label) : ['TBD', 'TBD'];
+  return (
+    <div data-ladder-tbd={slot.code} style={{ border: '3px dashed #9d947f', borderRadius: 12, overflow: 'hidden' }}>
+      {rows.map((text, i) => (
+        <div key={i} style={{ padding: '12px 10px', borderTop: i ? '2px dashed #cfc5ad' : 'none', fontFamily: SILK, fontSize: 10, color: '#7a7262' }}>
+          {text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// One ladder as ESPN lays it out: a column per playoff week, games stacked top to bottom, every slot it hasn't
+// filled yet showing where its teams come from.
+function LadderView({ ladder, periods, current }: { ladder: Ladder; periods: BracketRound[]; current: number }): JSX.Element {
+  const last = ladder.rounds[ladder.rounds.length - 1];
+  const loungeCode = ladder.tier === LOSERS ? last.slots[last.slots.length - 1]?.code : undefined;
+  return (
+    <div data-ladder={ladder.tier} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>{ladder.label}</div>
+      <div style={{ display: 'flex', gap: GAP, overflowX: 'auto', paddingBottom: 8 }}>
+        {periods.map(period => {
+          const round = ladder.rounds.find(r => r.period === period.period);
+          const now = period.period === current;
+          const tbd = round && !round.slots.some(s => s.game);
+          return (
+            <div key={period.period} data-ladder-round={round ? period.period : undefined} style={{ flex: '0 0 260px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontFamily: SILK, fontSize: 9, color: now ? '#c23e27' : '#5b5566', whiteSpace: 'nowrap', minHeight: 12, borderBottom: '3px solid ' + INK, paddingBottom: 6 }}>
+                {round ? `${tbd ? 'TBD · ' : ''}ROUND ${round.number} · WEEK ${period.weeks.join('-')}${now ? ' · NOW' : ''}` : ''}
+              </div>
+              {round?.slots.map(slot => {
+                const lounge = slot.code === loungeCode;
+                return (
+                  <div key={slot.code} data-ladder-slot={slot.code} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {slot.game ? <GameCard game={slot.game} /> : <TbdCard slot={slot} />}
+                    <div style={{ fontFamily: SILK, fontSize: 9, color: lounge ? LOUNGE : slot.game ? '#5b5566' : '#9d947f', fontWeight: lounge ? 700 : 400, paddingLeft: 4 }}>
+                      {routeText(slot, lounge)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -497,7 +611,14 @@ export function BracketPage({ bracket, subtitle, headerExtra, initialTeam }: Bra
 
         {filled ? <TitleOdds bracket={bracket} pickedId={path ? picked : undefined} onPick={pick} /> : null}
 
-        {bracket.consolation.length ? (
+        {bracket.ladders?.length ? (
+          <div data-bracket-consolation style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <LoungeOdds bracket={bracket} />
+            {bracket.ladders.map(ladder => (
+              <LadderView key={ladder.tier} ladder={ladder} periods={bracket.rounds} current={bracket.currentPeriod} />
+            ))}
+          </div>
+        ) : bracket.consolation.length ? (
           <div data-bracket-consolation style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>Consolation</div>
             {bracket.consolation.map(round => (

@@ -3,6 +3,7 @@ import type { LeagueInfo } from './load';
 import { fetchSeason } from './client';
 import { loadCoulda } from './playoffCoulda';
 import { playoffPeriodsOf, roundLabel, seedsOf, WINNERS } from './stakes';
+import { buildLadders, loungeOdds, type Ladder } from './ladder';
 import { formOf, slotOdds, titleOdds, type TeamForm } from './titleOdds';
 import { scheduleOf } from './week';
 
@@ -44,6 +45,8 @@ export interface Bracket {
   currentPeriod: number;
   rounds: BracketRound[];
   consolation: BracketRound[];
+  // The placement ladders as ESPN lays them out, unfilled slots included; absent when the league plays none.
+  ladders?: Ladder[];
   champion?: BracketSide;
   // The last regular-season NFL week, for "the bracket sets after week n" before the playoffs.
   lastRegularWeek?: number;
@@ -51,6 +54,8 @@ export interface Bracket {
   titleOdds?: { teamId: number; odds: number }[];
   // Who comes out of each slot (games, then open slots) of each round, as `slotOdds` reads them.
   slotOdds?: { teamId: number; odds: number }[][][];
+  // Each team that could still finish last in the consolation ladder and its chance to, highest first.
+  loungeOdds?: { teamId: number; odds: number }[];
 }
 
 export { playoffOf, playoffPeriodsOf } from './stakes';
@@ -180,6 +185,8 @@ export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
     };
   });
 
+  const ladders = buildLadders(rounds, games.filter(g => g.tier !== WINNERS));
+
   const last = rounds[rounds.length - 1];
   const final = last?.games.length === 1 && last.games[0].state === 'final' ? last.games[0] : undefined;
   const champion = final ? [final.home, final.away].find(side => side?.won) : undefined;
@@ -191,6 +198,7 @@ export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
     currentPeriod: info.week,
     rounds,
     consolation,
+    ...(ladders.length ? { ladders } : {}),
     ...(champion ? { champion } : {}),
     ...(lastRegular ? { lastRegularWeek: lastRegular[lastRegular.length - 1] } : {}),
   };
@@ -274,5 +282,10 @@ export async function loadBracket(
     }
   }
   const odds = titleOdds(stamped, held.value);
-  return odds.length ? { ...stamped, titleOdds: odds, slotOdds: slotOdds(stamped, held.value) } : stamped;
+  const lounge = loungeOdds(stamped.ladders ?? [], held.value);
+  return {
+    ...stamped,
+    ...(odds.length ? { titleOdds: odds, slotOdds: slotOdds(stamped, held.value) } : {}),
+    ...(lounge.length ? { loungeOdds: lounge } : {}),
+  };
 }
