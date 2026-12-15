@@ -12,7 +12,7 @@ import {
   type DstHistory,
   type PollState,
 } from './live';
-import { buildSlate, listTeams, posOf, type LeagueTeam } from './slate';
+import { buildSlate, listTeams, NoMatchupError, posOf, type LeagueTeam } from './slate';
 import { fetchSummary, scoresAgainst, yardsAgainst } from './summary';
 import { buildTimeline } from './timeline';
 import { fetchMatchups, ownerLabel, scheduleOf, weekKickoffs, type ScheduleEntry } from './week';
@@ -110,9 +110,10 @@ export async function loadLiveSlate(
 
   const schedule = scheduleOf(matchup);
   const entry = schedule.find(
-    (m: ScheduleEntry) => m.home.teamId === myTeamId || m.away.teamId === myTeamId,
+    (m: ScheduleEntry) => m?.home?.teamId === myTeamId || m?.away?.teamId === myTeamId,
   );
-  if (!entry) throw new Error('no matchup for team ' + myTeamId);
+  if (!entry) throw new NoMatchupError(myTeamId, 'out');
+  if (!entry.home || !entry.away) throw new NoMatchupError(myTeamId, 'bye');
 
   const base = buildSlate(
     { ...info.raw, scoringPeriodId: week, schedule },

@@ -3,12 +3,14 @@ import { loadLeagueInfo, loadLiveSlate, pollLive, type LeagueInfo, type LiveSlat
 import { mnfOf } from './espn/mnf';
 import { fetchScoreboard, gamesOf, statusesByTeam, withGameStatus, type GameStatus, type TickerGame } from './espn/scoreboard';
 import { timeLabel } from './espn/timeline';
+import { NoMatchupError } from './espn/slate';
 import { loadWeek, pollWeek, type WeekBoard } from './espn/week';
 import type { Slate } from './model/types';
 import { ConnectError, HeaderControls } from './ui/Connect';
 import { GameTicker } from './ui/GameTicker';
 import { MatchupPage } from './ui/MatchupPage';
 import { MnfPage } from './ui/MnfPage';
+import { NoGamePage } from './ui/NoGamePage';
 import { parseView, type View } from './ui/route';
 import { ScoreboardPage } from './ui/ScoreboardPage';
 
@@ -46,6 +48,7 @@ export default function App() {
   const [statuses, setStatuses] = useState<Record<string, GameStatus>>({});
   const [games, setGames] = useState<TickerGame[]>([]);
   const [error, setError] = useState<unknown>(null);
+  const [noGame, setNoGame] = useState<{ team: number; week: number; reason: 'bye' | 'out' } | null>(null);
 
   const liveRef = useRef<LiveSlate | null>(null);
   const boardRef = useRef<WeekBoard | null>(null);
@@ -120,6 +123,7 @@ export default function App() {
     if (!info || team === null || week === null) return;
     let ignore = false;
     setError(null);
+    setNoGame(null);
     setLive(null);
     liveRef.current = null;
     pollingRef.current = false;
@@ -143,7 +147,9 @@ export default function App() {
           });
       })
       .catch((caught: unknown) => {
-        if (!ignore) setError(caught);
+        if (ignore) return;
+        if (caught instanceof NoMatchupError) setNoGame({ team, week, reason: caught.reason });
+        else setError(caught);
       });
     return () => {
       ignore = true;
@@ -310,6 +316,20 @@ export default function App() {
           subtitle={subtitle}
           headerExtra={header}
           replay={replay}
+        />
+      </>
+    );
+  }
+
+  if (noGame && noGame.team === team && noGame.week === week) {
+    return (
+      <>
+        <GameTicker games={games} />
+        <NoGamePage
+          reason={noGame.reason}
+          teamName={info.teams.find(t => t.id === team)?.name ?? 'This team'}
+          subtitle={subtitle}
+          headerExtra={header}
         />
       </>
     );
