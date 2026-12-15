@@ -83,6 +83,49 @@ function bestSeed(game: BracketGame): number {
   return Math.min(game.home.seed ?? 99, game.away?.seed ?? 99);
 }
 
+// Seeds in bracket order for a field of `size` (a power of two): 1 v 8, 4 v 5, 2 v 7, 3 v 6 for eight,
+// so neighbouring pairs feed the same next-round game. A bye stands in for the missing seed.
+export function seedOrder(size: number): number[] {
+  let order = [1];
+  while (order.length < size) {
+    const n = order.length * 2 + 1;
+    order = order.flatMap(seed => [seed, n - seed]);
+  }
+  return order;
+}
+
+function sides(game: BracketGame): BracketSide[] {
+  return game.away ? [game.home, game.away] : [game.home];
+}
+
+// The first round sits in bracket order by seed. Each later round follows where its teams played the round
+// before, so the two games that feed a matchup sit next to each other above it.
+function inBracketOrder(rounds: BracketGame[][]): BracketGame[][] {
+  const ordered: BracketGame[][] = [];
+  rounds.forEach((games, index) => {
+    let key: (game: BracketGame) => number;
+    if (index === 0) {
+      const field = games.reduce((n, game) => n + sides(game).length, 0);
+      let size = 2;
+      while (size < field) size *= 2;
+      const slot = new Map(seedOrder(size).map((seed, i) => [seed, i]));
+      key = game => Math.min(...sides(game).map(side => (side.seed === undefined ? Infinity : slot.get(side.seed) ?? Infinity)));
+    } else {
+      const from = new Map<number, number>();
+      ordered[index - 1].forEach((game, i) => sides(game).forEach(side => from.set(side.teamId, i)));
+      key = game => Math.min(...sides(game).map(side => from.get(side.teamId) ?? Infinity));
+    }
+    ordered.push(
+      [...games].sort((a, b) => {
+        const ka = key(a);
+        const kb = key(b);
+        return ka === kb ? bestSeed(a) - bestSeed(b) || a.id - b.id : ka < kb ? -1 : 1;
+      }),
+    );
+  });
+  return ordered;
+}
+
 export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
   const settings = info.raw?.settings;
   const seeds = seedsOf(info);
@@ -122,9 +165,11 @@ export function buildBracket(info: LeagueInfo, schedule: any[]): Bracket {
     ...new Set([...playoffPeriodsOf(settings), ...games.filter(g => g.tier === WINNERS).map(g => g.period)]),
   ].sort((a, b) => a - b);
 
+  const winners = inBracketOrder(periods.map(period => games.filter(g => g.tier === WINNERS && g.period === period)));
+
   const rounds: BracketRound[] = [];
   periods.forEach((period, index) => {
-    const inRound = games.filter(g => g.tier === WINNERS && g.period === period).sort(byGame);
+    const inRound = winners[index];
     const prev = rounds[index - 1];
     const expected = prev ? Math.ceil((prev.games.length + prev.open) / 2) : 0;
     rounds.push({
