@@ -139,11 +139,43 @@ function Trophy(): JSX.Element {
   );
 }
 
+// The space between rounds, and the bracket lines drawn across it.
+const GAP = 32;
+const LINE = '3px solid #9d947f';
+const STUB: CSSProperties = { position: 'absolute', top: '50%', width: GAP / 2, marginTop: -1.5, borderTop: LINE };
+
+// One card's share of a round's height, so each card sits level with the middle of the two that feed it.
+// Lines leave each card to the right and join its pair; a later round's card takes a line in from the left.
+function Slot(props: { index: number; count: number; fromLeft: boolean; children: ReactNode }): JSX.Element {
+  const { index, count, fromLeft } = props;
+  const partner = index % 2 === 0 ? index + 1 : index - 1;
+  return (
+    <div data-bracket-slot style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', position: 'relative', padding: '7px 0' }}>
+      {fromLeft ? <div style={{ ...STUB, left: -GAP / 2 }} /> : null}
+      {props.children}
+      <div style={{ ...STUB, right: -GAP / 2 }} />
+      {partner < count ? (
+        <div
+          data-bracket-join
+          style={{
+            position: 'absolute',
+            right: -GAP / 2,
+            marginRight: -1.5,
+            borderRight: LINE,
+            ...(index % 2 === 0 ? { top: '50%', bottom: 0 } : { top: 0, bottom: '50%' }),
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function ChampionColumn({ champion }: { champion?: BracketSide }): JSX.Element {
   return (
     <div style={{ flex: '0 0 220px', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontFamily: LILITA, fontSize: 18, lineHeight: 1 }}>CHAMPION</div>
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', position: 'relative' }}>
+        <div style={{ ...STUB, left: -GAP / 2 }} />
         <div data-bracket-champion={champion?.teamId} style={{ ...CARD, width: '100%', padding: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: champion ? WIN_BG : CREAM, textAlign: 'center' }}>
           <Trophy />
           {champion ? (
@@ -202,20 +234,25 @@ export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps
               : 'No playoff games yet.'}
           </div>
         ) : (
-          <div style={{ display: 'flex', gap: 18, overflowX: 'auto', paddingBottom: 8, alignItems: 'stretch' }}>
-            {bracket.rounds.map(round => (
-              <div key={round.period} data-bracket-round={round.period} style={{ flex: '0 0 260px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <RoundHead round={round} current={round.period === bracket.currentPeriod} />
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-around', gap: 14 }}>
-                  {round.games.map(game => (
-                    <GameCard key={game.id} game={game} />
-                  ))}
-                  {Array.from({ length: round.open }, (_, i) => (
-                    <OpenSlot key={`open-${i}`} />
-                  ))}
+          <div style={{ display: 'flex', gap: GAP, overflowX: 'auto', paddingBottom: 8, alignItems: 'stretch' }}>
+            {bracket.rounds.map((round, r) => {
+              const cards = [
+                ...round.games.map(game => <GameCard key={game.id} game={game} />),
+                ...Array.from({ length: round.open }, (_, i) => <OpenSlot key={`open-${i}`} />),
+              ];
+              return (
+                <div key={round.period} data-bracket-round={round.period} style={{ flex: '0 0 260px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <RoundHead round={round} current={round.period === bracket.currentPeriod} />
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                    {cards.map((card, i) => (
+                      <Slot key={card.key} index={i} count={cards.length} fromLeft={r > 0}>
+                        {card}
+                      </Slot>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             <ChampionColumn champion={bracket.champion} />
           </div>
         )}

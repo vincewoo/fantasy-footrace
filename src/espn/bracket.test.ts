@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildBracket, loadBracket, playoffPeriodsOf } from './bracket';
+import { buildBracket, loadBracket, playoffPeriodsOf, seedOrder } from './bracket';
 import type { LeagueInfo } from './load';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -54,14 +54,17 @@ describe('buildBracket', () => {
 
     expect(bracket.rounds.map(r => r.label)).toEqual(['QUARTERFINALS', 'SEMIFINALS', 'CHAMPIONSHIP']);
     expect(bracket.rounds.map(r => [r.games.length, r.open])).toEqual([[4, 0], [0, 2], [0, 1]]);
-    expect(bracket.rounds[0].games.map(g => g.id)).toEqual([100, 103, 102, 101]);
+    // Bracket order: 1's bye sits beside 4 v 5, whose winner it meets; 2's bye beside 3 v 6.
+    expect(bracket.rounds[0].games.map(g => g.id)).toEqual([100, 101, 103, 102]);
     expect(bracket.rounds[0].weeks).toEqual([15]);
     expect(bracket.lastRegularWeek).toBe(14);
     expect(bracket.champion).toBeUndefined();
   });
 
   it('reads a bye, live scores and the seeds', () => {
-    const [bye, , live] = buildBracket(infoAt(15), round1).rounds[0].games;
+    const games = buildBracket(infoAt(15), round1).rounds[0].games;
+    const bye = games.find(g => g.id === 100)!;
+    const live = games.find(g => g.id === 102)!;
 
     expect(bye.away).toBeUndefined();
     expect(bye.home).toMatchObject({ teamId: 1, seed: 1, name: 'Team 1', owner: 'owner1' });
@@ -138,5 +141,33 @@ describe('loadBracket', () => {
     const headers = calls[0].init?.headers as Record<string, string>;
     expect(JSON.parse(headers['X-Fantasy-Filter'])).toEqual({ schedule: { filterMatchupPeriodIds: { value: [15, 16, 17] } } });
     expect(bracket.rounds[0].games).toHaveLength(4);
+  });
+});
+
+describe('bracket order', () => {
+  it('pairs seeds so neighbours meet in the next round', () => {
+    expect(seedOrder(2)).toEqual([1, 2]);
+    expect(seedOrder(4)).toEqual([1, 4, 2, 3]);
+    expect(seedOrder(8)).toEqual([1, 8, 4, 5, 2, 7, 3, 6]);
+  });
+
+  it('puts each later game below the two games that fed it, whatever order ESPN lists them in', () => {
+    const schedule = [
+      ...round1.slice(0, 4),
+      { id: 201, matchupPeriodId: 16, playoffTierType: 'WINNERS_BRACKET', winner: 'UNDECIDED', home: side(2, 0), away: side(6, 0) },
+      { id: 200, matchupPeriodId: 16, playoffTierType: 'WINNERS_BRACKET', winner: 'UNDECIDED', home: side(5, 0), away: side(1, 0) },
+    ];
+    const [first, semis] = buildBracket(infoAt(16), schedule).rounds;
+
+    expect(first.games.map(g => g.id)).toEqual([100, 101, 103, 102]);
+    expect(semis.games.map(g => g.id)).toEqual([200, 201]);
+  });
+
+  it('runs a full eight-team field 1 v 8, 4 v 5, 2 v 7, 3 v 6', () => {
+    const W = 'WINNERS_BRACKET';
+    const g = (id: number, a: number, b: number) => ({ id, matchupPeriodId: 15, playoffTierType: W, winner: 'UNDECIDED', home: side(a, 0), away: side(b, 0) });
+    const first = buildBracket(infoAt(15), [g(1, 3, 6), g(2, 1, 8), g(3, 2, 7), g(4, 4, 5)]).rounds[0];
+
+    expect(first.games.map(x => [x.home.teamId, x.away?.teamId])).toEqual([[1, 8], [4, 5], [2, 7], [3, 6]]);
   });
 });
