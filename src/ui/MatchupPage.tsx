@@ -4,6 +4,7 @@ import { bestLineup, fmt, outscoresAStarter, playoffFinish, sgn, snapshotAt } fr
 import type { PlayEvent, Player, Side, Slate } from '../model/types';
 import { Avatar, BenchSitter, CelebrationFigure, SEAT_W, trackLeft } from './Avatar';
 import { PlayoffFinish } from './PlayoffFinish';
+import { roundBannerText, SeedBadge } from './Seed';
 import { advance, cycleSpeed, followLive, goLive, initPlayback, scrubTo, togglePlay, type Playback } from './playback';
 
 const INK = '#1c1a22';
@@ -514,12 +515,21 @@ export function MatchupPage({
           <button onClick={toggleSound} {...press('sound')} style={{ fontFamily: SILK, fontSize: 11, fontWeight: 700, padding: '8px 12px', background: '#fffaf0', border: '2px solid #1c1a22', borderRadius: 8, boxShadow: '0 3px 0 #1c1a22', cursor: 'pointer', color: '#1c1a22', ...pressedStyle('sound', 2) }}>{compact ? (sound ? 'SFX ON' : 'SFX OFF') : sound ? 'SOUND: ON' : 'SOUND: OFF'}</button>
         </div>
 
+        {slate.playoff ? (
+          <div
+            data-round-banner={slate.playoff.stakes}
+            style={{ alignSelf: 'center', maxWidth: '100%', fontFamily: SILK, fontSize: compact ? 10 : 12, fontWeight: 700, letterSpacing: '.06em', textAlign: 'center', padding: compact ? '6px 10px' : '7px 16px', background: slate.playoff.stakes === 'consolation' ? '#d8d0bb' : '#ffd23f', color: '#1c1a22', border: '3px solid #1c1a22', borderRadius: 10, boxShadow: '0 4px 0 #1c1a22' }}
+          >
+            {roundBannerText(slate.playoff)}
+          </div>
+        ) : null}
+
         {compact ? (
           <div data-compact-scoreboard style={{ position: 'sticky', top: 8, zIndex: 35, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ position: 'relative', background: '#d8d0bb', border: '3px solid #1c1a22', borderRadius: 14, boxShadow: '0 4px 0 #1c1a22', padding: 7 }}>
               <div style={{ backgroundColor: '#253021', backgroundImage: 'repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 1px,transparent 1px 3px)', border: '2px solid #1c1a22', borderRadius: 8, padding: '8px 10px', display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', gap: 10, alignItems: 'center', color: '#cdef8a' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: SILK, fontSize: 9 }}><div style={{ width: 8, height: 8, background: '#4a82f0', border: '1.5px solid #cdef8a' }} />{slate.me.owner}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: SILK, fontSize: 9 }}><div style={{ width: 8, height: 8, background: '#4a82f0', border: '1.5px solid #cdef8a' }} />{slate.me.owner}<SeedBadge seed={slate.playoff?.seeds?.me} size={8} /></div>
                   <div style={{ fontFamily: SILK, fontSize: 26, lineHeight: 1, fontWeight: 700, color: '#eaf7c8' }}>{fmt(totals.me)}</div>
                   <div style={{ fontFamily: SILK, fontSize: 8, whiteSpace: 'nowrap' }}>{`PROJ ${fmt(projected.me)}`}</div>
                   {couldaLine('me', 8)}
@@ -539,7 +549,7 @@ export function MatchupPage({
                   {snapshot.espnWinPct !== undefined ? <div data-espn-win style={{ fontFamily: SILK, fontSize: 8, opacity: 0.7, whiteSpace: 'nowrap' }}>{`ESPN ${snapshot.espnWinPct}%`}</div> : null}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-end' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: SILK, fontSize: 9 }}>{slate.opp.owner}<div style={{ width: 8, height: 8, background: '#e5583f', border: '1.5px solid #cdef8a' }} /></div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: SILK, fontSize: 9 }}><SeedBadge seed={slate.playoff?.seeds?.opp} size={8} />{slate.opp.owner}<div style={{ width: 8, height: 8, background: '#e5583f', border: '1.5px solid #cdef8a' }} /></div>
                   <div style={{ fontFamily: SILK, fontSize: 26, lineHeight: 1, fontWeight: 700, color: '#eaf7c8' }}>{fmt(totals.opp)}</div>
                   <div style={{ fontFamily: SILK, fontSize: 8, whiteSpace: 'nowrap' }}>{`PROJ ${fmt(projected.opp)}`}</div>
                   {couldaLine('opp', 8)}
@@ -562,7 +572,7 @@ export function MatchupPage({
                 <div style={{ width: 12, height: 12, background: '#4a82f0', border: '2px solid #cdef8a' }} />
                 <div style={{ fontFamily: SILK, fontSize: 11, letterSpacing: '.08em' }}>{slate.me.owner}</div>
               </div>
-              <div style={{ fontFamily: LILITA, fontSize: 19, lineHeight: 1.05, color: '#eaf7c8' }}>{slate.me.name}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: LILITA, fontSize: 19, lineHeight: 1.05, color: '#eaf7c8' }}><SeedBadge seed={slate.playoff?.seeds?.me} size={11} />{slate.me.name}</div>
               <div style={{ fontFamily: SILK, fontSize: compact ? '40px' : '58px', lineHeight: 1, fontWeight: 700, color: '#eaf7c8' }}>{fmt(totals.me)}</div>
               <div style={{ fontFamily: SILK, fontSize: 11 }}>{`PROJ ${fmt(projected.me)}`}</div>
               {couldaLine('me', 11)}
@@ -591,7 +601,7 @@ export function MatchupPage({
                 <div style={{ fontFamily: SILK, fontSize: 11, letterSpacing: '.08em' }}>{slate.opp.owner}</div>
                 <div style={{ width: 12, height: 12, background: '#e5583f', border: '2px solid #cdef8a' }} />
               </div>
-              <div style={{ fontFamily: LILITA, fontSize: 19, lineHeight: 1.05, color: '#eaf7c8' }}>{slate.opp.name}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: LILITA, fontSize: 19, lineHeight: 1.05, color: '#eaf7c8' }}>{slate.opp.name}<SeedBadge seed={slate.playoff?.seeds?.opp} size={11} /></div>
               <div style={{ fontFamily: SILK, fontSize: compact ? '40px' : '58px', lineHeight: 1, fontWeight: 700, color: '#eaf7c8' }}>{fmt(totals.opp)}</div>
               <div style={{ fontFamily: SILK, fontSize: 11 }}>{`PROJ ${fmt(projected.opp)}`}</div>
               {couldaLine('opp', 11)}

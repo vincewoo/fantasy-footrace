@@ -3,6 +3,7 @@ import { fetchLeague, fetchSeason, SEASON } from './client';
 import { espnWinOf, eventsFromPoll, readPoll, withEvents, withOdds } from './live';
 import type { LeagueInfo } from './load';
 import { buildSlate, proTeamsOf } from './slate';
+import { stakesFor } from './stakes';
 import { buildTimeline } from './timeline';
 
 export interface WeekMatchup {
@@ -71,6 +72,7 @@ export function buildWeek(
       timeZone: opts.timeZone,
     });
     const cur = readPoll(schedule, meId, opts.week);
+    const playoff = stakesFor(info, entry, meId);
     // Each poll rebuilds the slate, so ESPN's earlier readings carry over from the previous board.
     const odds = prev?.matchups.find(m => m.id === entry.id)?.slate.odds;
     const slate = withOdds(
@@ -80,6 +82,7 @@ export function buildWeek(
           me: { ...base.me, owner: ownerLabel(info, meId) },
           opp: { ...base.opp, owner: ownerLabel(info, oppId) },
           ...(odds ? { odds } : {}),
+          ...(playoff ? { playoff } : {}),
         },
         eventsFromPoll(base, null, cur, tNow, 1),
       ),

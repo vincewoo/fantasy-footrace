@@ -97,4 +97,6 @@ export interface Slate {
 export interface PlayoffStakes {
   round: string;
   stakes: 'advance' | 'title' | 'consolation';
+  // Each side's playoff seed, where ESPN gives one.
+  seeds?: Partial<Record<Side, number>>;
 }

@@ -85,3 +85,26 @@ it('says so when the week has no matchups', () => {
 
   expect(m).toContain('No matchups this week.');
 });
+
+it('marks playoff tiles with the round and each team’s seed', () => {
+  const periods: Record<string, number[]> = { 1: [1], 2: [2], 3: [3] };
+  const playoffInfo = {
+    ...info,
+    raw: {
+      ...league,
+      settings: { ...league.settings, scheduleSettings: { matchupPeriodCount: 2, matchupPeriods: periods } },
+      teams: league.teams.map((t: any, i: number) => ({ ...t, playoffSeed: i + 1 })),
+    },
+  };
+  const schedule = live.schedule.map((m: any, i: number) => ({ ...m, playoffTierType: i === 0 ? 'WINNERS_BRACKET' : 'LOSERS_CONSOLATION_LADDER' }));
+  const playoffBoard = buildWeek(playoffInfo, schedule, season, { week: 3, timeZone: TZ, now: SUNDAY });
+  const m = renderToStaticMarkup(<ScoreboardPage board={playoffBoard} liveT={playoffBoard.toT(SUNDAY)} subtitle="WEEK 3" />);
+
+  const first = playoffBoard.matchups[0];
+  const seed = (id: number) => league.teams.findIndex((t: any) => t.id === id) + 1;
+  expect(first.slate.playoff).toEqual({ round: 'CHAMPIONSHIP', stakes: 'title', seeds: { me: seed(first.teamIds.me), opp: seed(first.teamIds.opp) } });
+  expect(m.match(/data-tile-round="title"/g)).toHaveLength(1);
+  expect(m.match(/data-tile-round="consolation"/g)).toHaveLength(playoffBoard.matchups.length - 1);
+  expect(m.match(/data-seed=/g)).toHaveLength(playoffBoard.matchups.length * 2);
+  expect(render()).not.toContain('data-tile-round');
+});
