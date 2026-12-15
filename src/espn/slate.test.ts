@@ -7,7 +7,7 @@ import type { Slate } from '../model/types';
 import LOOKS from './looks.json';
 import OVERRIDES from './lookOverrides.json';
 import { FREE_AGENT, PRO_TEAMS, proTeamById } from './proTeams';
-import { buildSlate, LANE_ORDER, listTeams, LOOK_OVERRIDES, posOf, SLOT_LABEL } from './slate';
+import { buildSlate, LANE_ORDER, listTeams, LOOK_OVERRIDES, NoMatchupError, posOf, SLOT_LABEL } from './slate';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): any => JSON.parse(readFileSync(join(HERE, 'fixtures', name), 'utf8'));
@@ -571,5 +571,35 @@ describe('bench injury status', () => {
       const seat = [...s.bench!.me, ...s.bench!.opp].find(x => x.player.id === String(e.playerPoolEntry.player.id))!;
       expect('injured' in seat.player).toBe(false);
     }
+  });
+});
+
+describe('buildSlate in the playoffs', () => {
+  const byeLeague = {
+    ...miniLeague,
+    schedule: [{ id: 9, home: miniLeague.schedule[0].home }],
+  };
+
+  const caught = (league: unknown, teamId: number): unknown => {
+    try {
+      buildSlate(league, miniSeason, teamId, { timeZone: TZ });
+    } catch (error) {
+      return error;
+    }
+    return null;
+  };
+
+  it('throws a bye for a team whose entry has no away side', () => {
+    const error = caught(byeLeague, 1);
+    expect(error).toBeInstanceOf(NoMatchupError);
+    expect((error as NoMatchupError).reason).toBe('bye');
+    expect((error as NoMatchupError).teamId).toBe(1);
+  });
+
+  it('throws out for a team the schedule leaves off, past a bye entry', () => {
+    const error = caught(byeLeague, 2);
+    expect(error).toBeInstanceOf(NoMatchupError);
+    expect((error as NoMatchupError).reason).toBe('out');
+    expect((error as Error).message).toBe('no matchup for team 2');
   });
 });

@@ -354,3 +354,25 @@ it('records ESPN’s matchup win probability from each poll beside the local mod
     snapshotAt({ ...live.slate, odds: undefined }, tNow).winPct,
   );
 });
+
+it('rejects with a bye, before any game summary, when the team has no opponent', async () => {
+  const { NoMatchupError } = await import('./slate');
+  const mine = league.schedule.find((m: any) => m.home.teamId === 1 || m.away.teamId === 1);
+  const side = mine.home.teamId === 1 ? mine.home : mine.away;
+  const calls: Call[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url.includes('view=mSettings')) return fakeResponse(league);
+    return url.includes('/leagues/')
+      ? fakeResponse({ schedule: [{ id: 77, home: side }] })
+      : fakeResponse(fixture('season-2026-proteams.json'));
+  };
+  const info = await loadLeagueInfo({ fetchImpl });
+
+  const error = await loadLiveSlate(info, 1, { timeZone: 'America/New_York', fetchImpl }).catch(e => e);
+
+  expect(error).toBeInstanceOf(NoMatchupError);
+  expect(error.reason).toBe('bye');
+  expect(calls.some(c => c.url.includes('site.api.espn.com'))).toBe(false);
+});

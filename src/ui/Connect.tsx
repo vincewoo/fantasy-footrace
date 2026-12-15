@@ -158,6 +158,7 @@ export function HeaderControls(props: {
       </select>
       <NavLink view={{ kind: 'scoreboard' }} on={props.view === 'scoreboard'}>SCOREBOARD</NavLink>
       <NavLink view={{ kind: 'mnf' }} on={props.view === 'mnf'}>MNF</NavLink>
+      <NavLink view={{ kind: 'bracket' }} on={props.view === 'bracket'}>BRACKET</NavLink>
     </div>
   );
 }

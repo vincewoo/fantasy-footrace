@@ -1,0 +1,243 @@
+import type { CSSProperties, ReactNode } from 'react';
+import type { Bracket, BracketGame, BracketRound, BracketSide } from '../espn/bracket';
+import { fmt } from '../model/derive';
+import { matchupHref } from './route';
+
+const INK = '#1c1a22';
+const CREAM = '#fffaf0';
+const GOLD = '#ffd23f';
+const WIN_BG = '#fff3b0';
+const LCD = '#cdef8a';
+const LILITA = "'Lilita One', sans-serif";
+const SILK = "'Silkscreen', monospace";
+
+const LCD_PANEL: CSSProperties = {
+  backgroundColor: '#253021',
+  backgroundImage: 'repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 1px,transparent 1px 3px)',
+  border: '2px solid ' + INK,
+  borderRadius: 8,
+  color: LCD,
+};
+
+const CARD: CSSProperties = {
+  background: CREAM,
+  border: '3px solid ' + INK,
+  borderRadius: 12,
+  boxShadow: '0 4px 0 ' + INK,
+  overflow: 'hidden',
+};
+
+export interface BracketPageProps {
+  bracket: Bracket;
+  subtitle: string;
+  headerExtra?: ReactNode;
+}
+
+function Seed({ seed }: { seed?: number }): JSX.Element {
+  return (
+    <div style={{ flex: 'none', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', background: INK, color: CREAM, borderRadius: 6, fontFamily: SILK, fontSize: 10 }}>
+      {seed ?? '-'}
+    </div>
+  );
+}
+
+function SideRow(props: { side: BracketSide; game: BracketGame; top: boolean }): JSX.Element {
+  const { side, game, top } = props;
+  const lost = game.state === 'final' && game.away !== undefined && !side.won;
+  return (
+    <div
+      data-bracket-side={side.teamId}
+      data-won={side.won ? 'true' : undefined}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        padding: '8px 10px',
+        background: side.won ? WIN_BG : 'transparent',
+        borderTop: top ? 'none' : '2px dashed #cfc5ad',
+        opacity: lost ? 0.5 : 1,
+      }}
+    >
+      <Seed seed={side.seed} />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: lost ? 'line-through' : 'none' }}>{side.name}</div>
+        <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{side.owner.toUpperCase()}</div>
+      </div>
+      {game.away !== undefined && game.state !== 'pre' ? (
+        <div style={{ fontFamily: SILK, fontSize: 15, fontWeight: side.won ? 700 : 400 }}>{fmt(side.score)}</div>
+      ) : null}
+    </div>
+  );
+}
+
+function GameCard({ game }: { game: BracketGame }): JSX.Element {
+  const footer =
+    game.away === undefined
+      ? null
+      : game.state === 'final'
+        ? 'FINAL'
+        : game.state === 'now'
+          ? null
+          : 'UP NEXT';
+  return (
+    <div data-bracket-game={game.id} style={CARD}>
+      <SideRow side={game.home} game={game} top />
+      {game.away ? (
+        <SideRow side={game.away} game={game} top={false} />
+      ) : (
+        <div style={{ padding: '8px 10px', borderTop: '2px dashed #cfc5ad', fontFamily: SILK, fontSize: 11, color: '#5b5566' }}>BYE</div>
+      )}
+      {game.state === 'now' && game.away ? (
+        <a
+          href={matchupHref(game.home.teamId)}
+          style={{ display: 'block', padding: '6px 10px', background: GOLD, borderTop: '2px solid ' + INK, color: INK, textDecoration: 'none', fontFamily: SILK, fontSize: 10 }}
+        >
+          LIVE · WATCH ▸
+        </a>
+      ) : footer ? (
+        <div style={{ padding: '5px 10px', borderTop: '2px solid ' + INK, background: '#e9e1cc', fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{footer}</div>
+      ) : null}
+    </div>
+  );
+}
+
+function OpenSlot(): JSX.Element {
+  return (
+    <div data-bracket-open style={{ border: '3px dashed #9d947f', borderRadius: 12, padding: '22px 10px', textAlign: 'center', fontFamily: SILK, fontSize: 11, color: '#7a7262' }}>
+      TBD
+    </div>
+  );
+}
+
+function RoundHead({ round, current }: { round: BracketRound; current: boolean }): JSX.Element {
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ fontFamily: LILITA, fontSize: 18, lineHeight: 1 }}>{round.label}</div>
+      <div style={{ fontFamily: SILK, fontSize: 9, color: current ? '#c23e27' : '#5b5566', whiteSpace: 'nowrap' }}>
+        {`WEEK ${round.weeks.join('-')}${current ? ' · NOW' : ''}`}
+      </div>
+    </div>
+  );
+}
+
+function Trophy(): JSX.Element {
+  // A pixel trophy, drawn on a 12x12 grid.
+  return (
+    <svg width={72} height={72} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x={2} y={1} width={8} height={1} fill={INK} />
+      <rect x={2} y={2} width={8} height={4} fill={GOLD} />
+      <rect x={0} y={2} width={2} height={1} fill={GOLD} />
+      <rect x={10} y={2} width={2} height={1} fill={GOLD} />
+      <rect x={0} y={3} width={1} height={2} fill={GOLD} />
+      <rect x={11} y={3} width={1} height={2} fill={GOLD} />
+      <rect x={3} y={6} width={6} height={1} fill={GOLD} />
+      <rect x={5} y={7} width={2} height={2} fill={GOLD} />
+      <rect x={3} y={9} width={6} height={1} fill={INK} />
+      <rect x={3} y={10} width={6} height={1} fill="#7a5a2a" />
+      <rect x={4} y={3} width={1} height={2} fill="#fff8d6" />
+    </svg>
+  );
+}
+
+function ChampionColumn({ champion }: { champion?: BracketSide }): JSX.Element {
+  return (
+    <div style={{ flex: '0 0 220px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ fontFamily: LILITA, fontSize: 18, lineHeight: 1 }}>CHAMPION</div>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
+        <div data-bracket-champion={champion?.teamId} style={{ ...CARD, width: '100%', padding: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: champion ? WIN_BG : CREAM, textAlign: 'center' }}>
+          <Trophy />
+          {champion ? (
+            <>
+              <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1.1 }}>{champion.name}</div>
+              <div style={{ fontFamily: SILK, fontSize: 9, color: '#5b5566' }}>{champion.owner.toUpperCase()}</div>
+            </>
+          ) : (
+            <div style={{ fontFamily: SILK, fontSize: 10, color: '#5b5566' }}>TO BE CROWNED</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function statusOf(bracket: Bracket): string {
+  if (bracket.champion) return `CHAMPIONS: ${bracket.champion.name.toUpperCase()}`;
+  const current = bracket.rounds.find(r => r.period === bracket.currentPeriod);
+  if (current) return `${current.label} · WEEK ${current.weeks.join('-')}`;
+  if (bracket.rounds.length && bracket.currentPeriod < bracket.rounds[0].period) return 'REGULAR SEASON';
+  return 'PLAYOFFS';
+}
+
+export function BracketPage({ bracket, subtitle, headerExtra }: BracketPageProps): JSX.Element {
+  const filled = bracket.rounds.some(r => r.games.length > 0);
+
+  return (
+    <div data-bracket style={{ minHeight: '100vh', background: '#efe8d6', color: INK, fontFamily: "'Nunito', sans-serif", padding: '16px 14px 40px' }}>
+      <div style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img src="/logo.svg" width={40} height={46} alt="Gridiron Gang" style={{ display: 'block', flex: 'none', filter: 'drop-shadow(0 3px 0 #1c1a22)' }} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ fontFamily: LILITA, fontSize: 26, lineHeight: 1, whiteSpace: 'nowrap' }}>Playoffs</div>
+              <div style={{ fontFamily: SILK, fontSize: 11, letterSpacing: '.06em', color: '#5b5566' }}>{subtitle}</div>
+            </div>
+          </div>
+          {headerExtra}
+        </div>
+
+        <div style={{ background: '#d8d0bb', border: '3px solid ' + INK, borderRadius: 14, boxShadow: '0 4px 0 ' + INK, padding: 7 }}>
+          <div style={{ ...LCD_PANEL, padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontFamily: SILK, fontSize: 11 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+              <div style={{ width: 8, height: 8, background: bracket.champion ? GOLD : LCD }} />
+              {statusOf(bracket)}
+            </div>
+            <div style={{ whiteSpace: 'nowrap' }}>{filled ? 'TAP A LIVE GAME TO WATCH IT' : ''}</div>
+          </div>
+        </div>
+
+        {!filled ? (
+          <div data-bracket-empty style={{ padding: 18, background: CREAM, border: '3px solid ' + INK, borderRadius: 14, fontWeight: 800 }}>
+            {bracket.lastRegularWeek !== undefined
+              ? `The bracket sets after week ${bracket.lastRegularWeek}.`
+              : 'No playoff games yet.'}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 18, overflowX: 'auto', paddingBottom: 8, alignItems: 'stretch' }}>
+            {bracket.rounds.map(round => (
+              <div key={round.period} data-bracket-round={round.period} style={{ flex: '0 0 260px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <RoundHead round={round} current={round.period === bracket.currentPeriod} />
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-around', gap: 14 }}>
+                  {round.games.map(game => (
+                    <GameCard key={game.id} game={game} />
+                  ))}
+                  {Array.from({ length: round.open }, (_, i) => (
+                    <OpenSlot key={`open-${i}`} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <ChampionColumn champion={bracket.champion} />
+          </div>
+        )}
+
+        {bracket.consolation.length ? (
+          <div data-bracket-consolation style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontFamily: LILITA, fontSize: 20, lineHeight: 1 }}>Consolation</div>
+            {bracket.consolation.map(round => (
+              <div key={round.period} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontFamily: SILK, fontSize: 10, color: round.period === bracket.currentPeriod ? '#c23e27' : '#5b5566' }}>
+                  {`WEEK ${round.weeks.join('-')}${round.period === bracket.currentPeriod ? ' · NOW' : ''}`}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 14 }}>
+                  {round.games.map(game => (
+                    <GameCard key={game.id} game={game} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

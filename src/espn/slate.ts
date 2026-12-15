@@ -184,6 +184,19 @@ export function listTeams(league: any): LeagueTeam[] {
   }));
 }
 
+// A team with no opponent this week: a playoff bye (ESPN's entry has a home side only) or no entry at all.
+export class NoMatchupError extends Error {
+  readonly teamId: number;
+  readonly reason: 'bye' | 'out';
+
+  constructor(teamId: number, reason: 'bye' | 'out') {
+    super('no matchup for team ' + teamId);
+    this.name = 'NoMatchupError';
+    this.teamId = teamId;
+    this.reason = reason;
+  }
+}
+
 export function buildSlate(
   league: any,
   season: any,
@@ -192,9 +205,10 @@ export function buildSlate(
 ): Slate {
   const week: number = league.scoringPeriodId;
   const matchup = (league.schedule ?? []).find(
-    (m: any) => m.home.teamId === myTeamId || m.away.teamId === myTeamId,
+    (m: any) => m?.home?.teamId === myTeamId || m?.away?.teamId === myTeamId,
   );
-  if (!matchup) throw new Error('no matchup for team ' + myTeamId);
+  if (!matchup) throw new NoMatchupError(myTeamId, 'out');
+  if (!matchup.home || !matchup.away) throw new NoMatchupError(myTeamId, 'bye');
 
   const teams = new Map<number, any>((league.teams ?? []).map((t: any) => [t.id, t]));
   const members = new Map<string, any>((league.members ?? []).map((m: any) => [m.id, m]));

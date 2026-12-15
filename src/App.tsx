@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadLeagueInfo, loadLiveSlate, pollLive, type LeagueInfo, type LiveSlate } from './espn/load';
+import { loadBracket, type Bracket } from './espn/bracket';
 import { mnfOf } from './espn/mnf';
 import { fetchScoreboard, gamesOf, statusesByTeam, withGameStatus, type GameStatus, type TickerGame } from './espn/scoreboard';
 import { timeLabel } from './espn/timeline';
+import { NoMatchupError } from './espn/slate';
 import { loadWeek, pollWeek, type WeekBoard } from './espn/week';
 import type { Slate } from './model/types';
+import { BracketPage } from './ui/BracketPage';
 import { ConnectError, HeaderControls } from './ui/Connect';
 import { GameTicker } from './ui/GameTicker';
 import { MatchupPage } from './ui/MatchupPage';
 import { MnfPage } from './ui/MnfPage';
+import { NoGamePage } from './ui/NoGamePage';
 import { parseView, type View } from './ui/route';
 import { ScoreboardPage } from './ui/ScoreboardPage';
 
@@ -17,6 +21,8 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const POLL_MS = 15000;
 
 const WEEK_CHECK_MS = 10 * 60 * 1000;
+
+const BRACKET_POLL_MS = 60 * 1000;
 
 function readView(): View {
   return typeof location === 'undefined' ? { kind: 'scoreboard' } : parseView(location.hash);
@@ -43,9 +49,11 @@ export default function App() {
   const [replayWeek, setReplayWeek] = useState<number | null>(null);
   const [live, setLive] = useState<LiveSlate | null>(null);
   const [board, setBoard] = useState<WeekBoard | null>(null);
+  const [bracket, setBracket] = useState<Bracket | null>(null);
   const [statuses, setStatuses] = useState<Record<string, GameStatus>>({});
   const [games, setGames] = useState<TickerGame[]>([]);
   const [error, setError] = useState<unknown>(null);
+  const [noGame, setNoGame] = useState<{ team: number; week: number; reason: 'bye' | 'out' } | null>(null);
 
   const liveRef = useRef<LiveSlate | null>(null);
   const boardRef = useRef<WeekBoard | null>(null);
@@ -55,7 +63,9 @@ export default function App() {
   const team = view.kind === 'matchup' && info?.teams.some(t => t.id === view.team) ? view.team : null;
   // The scoreboard and Monday night read the same week board, so moving between them costs no fetch.
   // A link to a team the league doesn't have lands on the scoreboard.
-  const onBoard = team === null;
+  // The bracket reads its own playoff schedule, so neither the week board nor a matchup loads behind it.
+  const onBracket = view.kind === 'bracket';
+  const onBoard = team === null && !onBracket;
   const week = info ? (replayWeek !== null && replayWeek < info.week ? replayWeek : info.week) : null;
   const replay = info !== null && week !== info.week;
 
@@ -120,6 +130,7 @@ export default function App() {
     if (!info || team === null || week === null) return;
     let ignore = false;
     setError(null);
+    setNoGame(null);
     setLive(null);
     liveRef.current = null;
     pollingRef.current = false;
@@ -143,7 +154,9 @@ export default function App() {
           });
       })
       .catch((caught: unknown) => {
-        if (!ignore) setError(caught);
+        if (ignore) return;
+        if (caught instanceof NoMatchupError) setNoGame({ team, week, reason: caught.reason });
+        else setError(caught);
       });
     return () => {
       ignore = true;
@@ -186,9 +199,33 @@ export default function App() {
     };
   }, [week, onBoard, replay]);
 
+  // The playoff bracket, re-read every minute while it is open.
+  useEffect(() => {
+    if (!info || !onBracket) return;
+    let ignore = false;
+    const read = () =>
+      loadBracket(info).then(next => {
+        if (!ignore) setBracket(next);
+      });
+    setError(null);
+    read().catch((caught: unknown) => {
+      if (!ignore) setError(caught);
+    });
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      read().catch(() => {
+        // a failed re-read keeps the bracket on screen and is retried next minute
+      });
+    }, BRACKET_POLL_MS);
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
+  }, [info, onBracket]);
+
   // Live polls only run while someone on the page is actually playing.
   useEffect(() => {
-    if (!info || replay) return;
+    if (!info || replay || onBracket) return;
     let ignore = false;
 
     const pollOne = () => {
@@ -245,7 +282,7 @@ export default function App() {
       ignore = true;
       clearInterval(timer);
     };
-  }, [info, team, onBoard, replay]);
+  }, [info, team, onBoard, onBracket, replay]);
 
   const liveNow = useCallback(() => (liveRef.current ? liveRef.current.toT(Date.now()) : 0), []);
   const liveClock = useCallback(() => timeLabel(Date.now(), TZ, true), []);
@@ -279,6 +316,17 @@ export default function App() {
   );
   const subtitle = `WEEK ${week}${replay ? ' REPLAY' : ''} · ${info.name.toUpperCase()}`;
 
+  if (onBracket) {
+    if (!bracket) return <Loading />;
+    return (
+      <BracketPage
+        bracket={bracket}
+        subtitle={`${info.name.toUpperCase()} · PLAYOFFS`}
+        headerExtra={header}
+      />
+    );
+  }
+
   if (view.kind === 'mnf') {
     if (!board || !mnf || board.week !== week) return <Loading />;
     return (
@@ -310,6 +358,20 @@ export default function App() {
           subtitle={subtitle}
           headerExtra={header}
           replay={replay}
+        />
+      </>
+    );
+  }
+
+  if (noGame && noGame.team === team && noGame.week === week) {
+    return (
+      <>
+        <GameTicker games={games} />
+        <NoGamePage
+          reason={noGame.reason}
+          teamName={info.teams.find(t => t.id === team)?.name ?? 'This team'}
+          subtitle={subtitle}
+          headerExtra={header}
         />
       </>
     );
